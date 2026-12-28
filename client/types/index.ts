@@ -235,5 +235,28 @@ export interface Appointment {
   createdAt: string;
   updatedAt: string;
 }
+/* ---------- PAYMENT TYPES ---------- */
+
+export type PaymentMethod = "ESEWA" | "COD";
+
+export type PaymentStatus =
+  | "PENDING"
+  | "PAID"
+  | "FAILED";
+
+
+export interface Payment {
+  _id: string;
+  appointment: string;
+  method: PaymentMethod;
+  amount: number;
+  status: PaymentStatus;
+  transaction_uuid?: string;
+  transaction_code?: string;
+  paid_at?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 
 

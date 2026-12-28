@@ -1,8 +1,4 @@
-/**
- * Client-side checks that mirror the backend rules, so people see helpful
- * messages. The backend validators remain the real authority — its
- * "Validation error" response does not say which field failed.
- */
+
 
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
