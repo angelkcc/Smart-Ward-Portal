@@ -54,6 +54,9 @@ const fetchAppointments = useCallback(async () => {
     setLoading(false);
   }
 }, [toast]);
+useEffect(() => {
+  fetchAppointments();
+}, [fetchAppointments]);
   return (
     <RequireAuth>
       <div className="min-h-screen bg-slate-50">
