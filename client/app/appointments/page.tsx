@@ -27,12 +27,12 @@ function StatusBadge({ status }: { status: Appointment["status"] }) {
     </span>
   );
 }
-const [payments, setPayments] = useState<Payment[]>([]);
+
 export default function MyAppointmentsPage() {
   const toast = useToast();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
-
+const [payments, setPayments] = useState<Payment[]>([]);
 const fetchAppointments = useCallback(async () => {
   setLoading(true);
 
