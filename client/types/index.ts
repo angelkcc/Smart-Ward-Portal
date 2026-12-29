@@ -3,7 +3,7 @@
  * Enum values are copied exactly from the backend enums.
  */
 
-export const ROLES = ["CITIZEN", "ADMIN"] as const;
+export const ROLES = ["CITIZEN", "ADMIN", "SUPER_ADMIN"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const COMPLAINT_CATEGORIES = [
@@ -208,6 +208,9 @@ export type AppointmentService =
   | "WARD_RECOMMENDATION"
   | "OTHER";
 
+export type PaymentMethod = "CASH" | "ESEWA";
+export type PaymentStatus = "PAY_AT_OFFICE" | "PENDING" | "PAID";
+
 export interface AppointmentInput {
   full_name: string;
   phone_number: string;
@@ -215,6 +218,20 @@ export interface AppointmentInput {
   preferred_date: string;
   preferred_time: string;
   reason: string;
+  /** CASH (pay at the ward office) or ESEWA (pay online). Defaults to CASH on the server. */
+  payment_method?: PaymentMethod;
+}
+
+/** Fees (NPR) per service and whether eSewa is switched on. Comes from GET /appointments/payment-options. */
+export interface PaymentOptions {
+  esewa_enabled: boolean;
+  fees: Record<AppointmentService, number>;
+}
+
+/** The signed form fields the browser must POST to eSewa. */
+export interface EsewaFormPayload {
+  action_url: string;
+  fields: Record<string, string>;
 }
 
 export interface Appointment {
@@ -227,6 +244,12 @@ export interface Appointment {
   reason: string;
   status: AppointmentStatus;
   admin_note?: string;
+  payment_method?: PaymentMethod;
+  payment_status?: PaymentStatus;
+  /** Service fee in NPR */
+  payment_amount?: number;
+  esewa_transaction_code?: string;
+  paid_at?: string;
   created_by: string | {
     _id: string;
     full_name: string;
@@ -235,28 +258,47 @@ export interface Appointment {
   createdAt: string;
   updatedAt: string;
 }
-/* ---------- PAYMENT TYPES ---------- */
-
-export type PaymentMethod = "ESEWA" | "COD";
-
-export type PaymentStatus =
-  | "PENDING"
-  | "PAID"
-  | "FAILED";
 
 
-export interface Payment {
+
+/* ---------- USER MANAGEMENT (SUPER ADMIN) ---------- */
+
+/** A row of the user-management table. The backend never sends passwords or phone numbers here. */
+export interface ManagedUser {
   _id: string;
-  appointment: string;
-  method: PaymentMethod;
-  amount: number;
-  status: PaymentStatus;
-  transaction_uuid?: string;
-  transaction_code?: string;
-  paid_at?: string;
+  full_name: string;
+  email: string;
+  role: Role;
+  createdAt?: string;
+}
+
+export interface ManagedUsersPage {
+  users: ManagedUser[];
+  total: number;
+  page: number;
+  pages: number;
+}
+
+/* ---------- PROJECT COMMENTS ---------- */
+
+export interface CommentAuthor {
+  _id: string;
+  full_name: string;
+}
+
+export interface ProjectComment {
+  _id: string;
+  project: string;
+  author: CommentAuthor | null;
+  content: string;
+  is_edited: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
-
-
+export interface CommentsPage {
+  comments: ProjectComment[];
+  total: number;
+  page: number;
+  pages: number;
+}

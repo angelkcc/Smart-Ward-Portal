@@ -1,4 +1,5 @@
 import Project from "../models/project.model";
+import Comment from "../models/comment.model";
 import AppError from "../utils/appError.utlis";
 import { catchAsync } from "../utils/catchAsync.utlis";
 import sendResponse from "../utils/SendResponse.utlis";
@@ -229,6 +230,9 @@ export const deleteProject = catchAsync(async (req, res) => {
     }
 
     await Project.findByIdAndDelete(id);
+
+    // Remove the citizen comments that belonged to this project.
+    await Comment.deleteMany({ project: project._id });
 
     sendResponse(res, {
         message: "Project deleted successfully",

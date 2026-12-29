@@ -19,7 +19,10 @@ interface AuthValue {
   user: User | null;
   /** True until the first "who am I?" check has finished. */
   loading: boolean;
+  /** True for ADMIN and SUPER_ADMIN (anyone who can manage ward data). */
   isAdmin: boolean;
+  /** True only for SUPER_ADMIN (can manage user roles). */
+  isSuperAdmin: boolean;
   login: (email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
 }
@@ -79,7 +82,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       loading,
-      isAdmin: user?.role === "ADMIN",
+      isAdmin: user?.role === "ADMIN" || user?.role === "SUPER_ADMIN",
+      isSuperAdmin: user?.role === "SUPER_ADMIN",
       login,
       logout,
     }),

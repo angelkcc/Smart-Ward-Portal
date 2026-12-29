@@ -46,7 +46,7 @@ export function LoginForm() {
       const signedIn = await login(email.trim(), password);
       toast.success(`Welcome, ${signedIn.full_name}.`);
       const next = readSafeNextPath();
-      router.push(next ?? (signedIn.role === "ADMIN" ? "/admin" : "/"));
+      router.push(next ?? (signedIn.role === "ADMIN" || signedIn.role === "SUPER_ADMIN" ? "/admin" : "/"));
     } catch (error) {
       setSubmitError(toApiError(error).message);
     } finally {

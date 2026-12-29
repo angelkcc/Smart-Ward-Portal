@@ -4,7 +4,9 @@ import Appointment from "../models/appointment.model";
 import AppError from "../utils/appError.utlis";
 import { catchAsync } from "../utils/catchAsync.utlis";
 import sendResponse from "../utils/SendResponse.utlis";
-import { Role } from "../types/enum.types";
+import { isStaff } from "../utils/role.utlis";
+import { getServiceFee } from "../config/serviceFees.config";
+import { PaymentMethod, PaymentStatus } from "../types/payment.types";
 import {
     AppointmentService,
     AppointmentStatus,
@@ -19,6 +21,7 @@ export const createAppointment = catchAsync(async (req, res) => {
         preferred_date,
         preferred_time,
         reason,
+        payment_method = PaymentMethod.CASH,
     } = req.body;
 
     if (!full_name || !phone_number || !service ||
@@ -62,6 +65,16 @@ export const createAppointment = catchAsync(async (req, res) => {
         throw new AppError("Invalid appointment time", 400);
     }
 
+    if (!Object.values(PaymentMethod).includes(payment_method)) {
+        throw new AppError("Invalid payment method", 400);
+    }
+
+    // The fee ALWAYS comes from the server fee table, never from the request.
+    const fee = getServiceFee(service);
+    if (payment_method === PaymentMethod.ESEWA && fee <= 0) {
+        throw new AppError("Online payment is not available for this service. Please choose cash at office.", 400);
+    }
+
     const appointment = await Appointment.create({
         full_name,
         phone_number,
@@ -69,6 +82,12 @@ export const createAppointment = catchAsync(async (req, res) => {
         preferred_date,
         preferred_time,
         reason,
+        payment_method,
+        payment_amount: fee,
+        payment_status:
+            payment_method === PaymentMethod.ESEWA
+                ? PaymentStatus.PENDING
+                : PaymentStatus.PAY_AT_OFFICE,
         created_by: req.user._id,
     });
 
@@ -85,7 +104,7 @@ export const createAppointment = catchAsync(async (req, res) => {
 // Citizens get only their own appointments.
 export const getAllAppointments = catchAsync(async (req, res) => {
     const filter =
-        req.user.role === Role.ADMIN
+        isStaff(req.user.role)
             ? {}
             : { created_by: req.user._id };
 
@@ -117,7 +136,7 @@ export const getAppointmentById = catchAsync(async (req, res) => {
     }
 
     if (
-        req.user.role !== Role.ADMIN &&
+        !isStaff(req.user.role) &&
         appointment.created_by._id.toString() !== req.user._id.toString()
     ) {
         throw new AppError("You are not allowed to view this appointment", 403);
@@ -189,6 +208,16 @@ export const updateAppointment = catchAsync(async (req, res) => {
             throw new AppError("Invalid appointment time", 400);
         }
 
+        if (
+            status === AppointmentStatus.APPROVED &&
+            appointment.payment_method === PaymentMethod.ESEWA &&
+            appointment.payment_status !== PaymentStatus.PAID
+        ) {
+            throw new AppError(
+                "This appointment is waiting for the eSewa payment and cannot be approved yet.",
+                400,
+            );
+        }
         if (status === AppointmentStatus.APPROVED) {
             const existingAppointment = await Appointment.findOne({
                 _id: { $ne: appointment._id },

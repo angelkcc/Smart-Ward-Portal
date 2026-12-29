@@ -1,6 +1,8 @@
 
 "use client";
 
+import Link from "next/link";
+import { useI18n } from "@/context/I18nContext";
 import { useFetch } from "@/hooks/useFetch";
 import { listProjects } from "@/services/project.service";
 import type { Project } from "@/types";
@@ -21,6 +23,7 @@ function getStatusLabel(status: Project["status"]) {
 }
 
 export function ProjectsList() {
+  const { t } = useI18n();
   const { data, error, loading, reload } = useFetch(listProjects);
 
   if (loading) {
@@ -127,6 +130,12 @@ export function ProjectsList() {
                 />
               </div>
             </div>
+            <Link
+              href={`/projects/${project._id}`}
+              className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-blue-900 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
+            >
+              {t("projects.viewDetails")} →
+            </Link>
           </div>
         </article>
       ))}

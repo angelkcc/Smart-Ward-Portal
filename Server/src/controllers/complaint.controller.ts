@@ -5,7 +5,7 @@ import Department from "../models/department.model";
 import AppError from "../utils/appError.utlis";
 import { catchAsync } from "../utils/catchAsync.utlis";
 import sendResponse from "../utils/SendResponse.utlis";
-import { Role } from "../types/enum.types";
+import { isStaff } from "../utils/role.utlis";
 import {
     ComplaintStatus,
 } from "../types/complaint.types";
@@ -59,7 +59,7 @@ export const createComplaint = catchAsync(async (req, res) => {
 // GET ALL COMPLAINTS
 export const getAllComplaints = catchAsync(async (req, res) => {
     const filter =
-        req.user.role === Role.ADMIN
+        isStaff(req.user.role)
             ? {}
             : { created_by: req.user._id };
 
@@ -94,7 +94,7 @@ export const getComplaintById = catchAsync(async (req, res) => {
     }
 
     if (
-        req.user.role !== Role.ADMIN &&
+        !isStaff(req.user.role) &&
         complaint.created_by._id.toString() !== req.user._id.toString()
     ) {
         throw new AppError("You are not allowed to view this complaint", 403);

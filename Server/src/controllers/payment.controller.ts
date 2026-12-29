@@ -1,233 +1,166 @@
+import crypto from "crypto";
 import mongoose from "mongoose";
-import { randomUUID } from "node:crypto";
-
-import Payment from "../models/payment.model";
+import ENV_CONFIG from "../config/env.config";
+import { getAllServiceFees } from "../config/serviceFees.config";
 import Appointment from "../models/appointment.model";
-
+import { PaymentMethod, PaymentStatus } from "../types/payment.types";
 import AppError from "../utils/appError.utlis";
 import { catchAsync } from "../utils/catchAsync.utlis";
-
 import {
-    PaymentMethod,
-    PaymentStatus,
-    PAYMENT_AMOUNTS,
-} from "../types/payment.types";
+    buildPaymentForm,
+    decodeAndVerifyResponse,
+    fetchTransactionStatus,
+    isEsewaConfigured,
+} from "../utils/esewa.utlis";
+import sendResponse from "../utils/SendResponse.utlis";
 
-import {
-    createEsewaPayment,
-    verifyEsewaPayment,
-} from "../services/esewa.service";
-
-
-// ==================== INITIATE PAYMENT ====================
-
-export const initiatePayment = catchAsync(async (req, res) => {
-    const { appointmentId, method } = req.body;
-
-    if (!req.user) {
-        throw new AppError("Authentication required", 401);
+const requireEsewa = () => {
+    if (!isEsewaConfigured()) {
+        throw new AppError("eSewa payment is not configured on the server", 503);
     }
+};
 
-    if (!mongoose.isValidObjectId(appointmentId)) {
+// Loads the appointment and makes sure the logged-in user owns it and it is an eSewa one.
+const findOwnEsewaAppointment = async (id: string, userId: string) => {
+    if (!mongoose.isValidObjectId(id)) {
         throw new AppError("Invalid appointment ID", 400);
     }
-
-    if (!Object.values(PaymentMethod).includes(method)) {
-        throw new AppError("Invalid payment method", 400);
-    }
-
-    const appointment = await Appointment.findById(appointmentId);
-
+    const appointment = await Appointment.findById(id);
     if (!appointment) {
         throw new AppError("Appointment not found", 404);
     }
-
-    if (String(appointment.created_by) !== String(req.user._id)) {
-        throw new AppError("Access denied", 403);
+    if (appointment.created_by.toString() !== userId) {
+        throw new AppError("You are not allowed to pay for this appointment", 403);
     }
-
-    const amount = PAYMENT_AMOUNTS[method as PaymentMethod];
-
-    let payment = await Payment.findOne({
-        appointment: appointmentId,
-    });
-
-    if (payment && payment.status === PaymentStatus.PAID) {
-        throw new AppError("Payment already completed", 400);
+    if (appointment.payment_method !== PaymentMethod.ESEWA) {
+        throw new AppError("This appointment is not set to pay through eSewa", 400);
     }
+    return appointment;
+};
 
-    if (payment && payment.method !== method) {
-        throw new AppError(
-            "A payment method has already been selected",
-            400
-        );
-    }
-
-    if (!payment) {
-        payment = await Payment.create({
-            appointment: appointmentId,
-            created_by: req.user._id,
-            method,
-            amount,
-            status: PaymentStatus.PENDING,
-            ...(method === PaymentMethod.ESEWA && {
-                transaction_uuid: randomUUID(),
-            }),
-        });
-    }
-
-    let esewa = null;
-
-    if (method === PaymentMethod.ESEWA) {
-        const frontendUrl = process.env.FRONTEND_URL;
-
-        if (!frontendUrl) {
-            throw new AppError(
-                "Frontend URL is not configured",
-                500
-            );
-        }
-
-        const baseUrl = frontendUrl.replace(/\/$/, "");
-
-        esewa = createEsewaPayment(
-            payment.amount,
-            payment.transaction_uuid!,
-            `${baseUrl}/payments/success?paymentId=${payment._id}`,
-            `${baseUrl}/payments/failure?paymentId=${payment._id}`
-        );
-    }
-
-    res.status(200).json({
-        message: "Payment initiated successfully",
-        success: true,
-        data: {
-            payment,
-            esewa,
+// Marks an appointment as paid (only if it is not already paid).
+const markPaid = async (appointmentId: mongoose.Types.ObjectId, transactionCode?: string) => {
+    await Appointment.updateOne(
+        { _id: appointmentId, payment_status: { $ne: PaymentStatus.PAID } },
+        {
+            $set: {
+                payment_status: PaymentStatus.PAID,
+                paid_at: new Date(),
+                ...(transactionCode ? { esewa_transaction_code: transactionCode } : {}),
+            },
         },
+    );
+};
+
+//* GET /appointments/payment-options
+// Tells the form which fee applies to each service and whether eSewa is switched on.
+export const getPaymentOptions = catchAsync(async (_req, res) => {
+    sendResponse(res, {
+        message: "Payment options fetched successfully",
+        data: { esewa_enabled: isEsewaConfigured(), fees: getAllServiceFees() },
+        statusCode: 200,
     });
 });
 
+//* POST /appointments/:id/esewa/initiate
+// Creates a fresh transaction id and returns the SIGNED form fields for eSewa.
+export const initiateEsewaPayment = catchAsync(async (req, res) => {
+    requireEsewa();
+    const appointment = await findOwnEsewaAppointment(String(req.params.id), req.user._id.toString());
 
-// ==================== VERIFY ESEWA PAYMENT ====================
-
-export const verifyPayment = catchAsync(async (req, res) => {
-    const { id } = req.params;
-
-    if (!req.user) {
-        throw new AppError("Authentication required", 401);
+    if (appointment.payment_status === PaymentStatus.PAID) {
+        throw new AppError("This appointment is already paid", 400);
+    }
+    if (!(appointment.payment_amount > 0)) {
+        throw new AppError("There is no fee to pay for this appointment", 400);
     }
 
-    if (!mongoose.isValidObjectId(id)) {
-        throw new AppError("Invalid payment ID", 400);
+    // A new id for every attempt (eSewa wants each attempt to be unique).
+    appointment.esewa_transaction_uuid = crypto.randomUUID();
+    await appointment.save();
+
+    sendResponse(res, {
+        message: "Payment started",
+        data: buildPaymentForm(appointment.esewa_transaction_uuid, appointment.payment_amount),
+        statusCode: 200,
+    });
+});
+
+//* POST /appointments/esewa/verify   body: { data }
+// Called by our website after eSewa sends the citizen back with ?data=...
+export const verifyEsewaPayment = catchAsync(async (req, res) => {
+    requireEsewa();
+    const { data } = req.body as { data?: unknown };
+    if (typeof data !== "string" || !data) {
+        throw new AppError("Payment data is required", 400);
     }
 
-    const payment = await Payment.findOne({
-        _id: id,
+    // 1) The signature proves the message really came from eSewa and was not changed.
+    const payload = decodeAndVerifyResponse(data);
+
+    // 2) It must belong to one of THIS user's appointments.
+    const appointment = await Appointment.findOne({
+        esewa_transaction_uuid: String(payload.transaction_uuid),
         created_by: req.user._id,
     });
-
-    if (!payment) {
-        throw new AppError("Payment not found", 404);
+    if (!appointment) {
+        throw new AppError("No matching payment was found for your account", 404);
     }
 
-    if (payment.method !== PaymentMethod.ESEWA) {
-        throw new AppError("Not an eSewa payment", 400);
-    }
-
-    if (!payment.transaction_uuid) {
-        throw new AppError("Transaction ID missing", 400);
-    }
-
-    if (payment.status === PaymentStatus.PAID) {
-        res.status(200).json({
-            message: "Payment already verified",
-            success: true,
-            data: payment,
-        });
-
+    // Already confirmed earlier (page refreshed): just answer OK.
+    if (appointment.payment_status === PaymentStatus.PAID) {
+        sendResponse(res, { message: "Payment already confirmed", data: appointment, statusCode: 200 });
         return;
     }
 
-    const result = await verifyEsewaPayment(
-        payment.transaction_uuid,
-        payment.amount
-    );
-
-    if (result.status === "COMPLETE" && result.ref_id) {
-        payment.status = PaymentStatus.PAID;
-        payment.transaction_code = result.ref_id;
-        payment.paid_at = new Date();
-
-        await payment.save();
+    // 3) The details must match what we asked for.
+    if (payload.product_code !== ENV_CONFIG.ESEWA_PRODUCT_CODE) {
+        throw new AppError("Payment details do not match", 400);
+    }
+    if (Number(payload.total_amount) !== appointment.payment_amount) {
+        throw new AppError("Paid amount does not match the service fee", 400);
+    }
+    if (payload.status !== "COMPLETE") {
+        throw new AppError(`Payment was not completed (status: ${payload.status ?? "unknown"})`, 400);
     }
 
-    res.status(200).json({
-        message:
-            payment.status === PaymentStatus.PAID
-                ? "Payment verified successfully"
-                : "Payment is not yet confirmed",
-        success: true,
-        data: payment,
-    });
+    // 4) Final check straight with eSewa (server to server).
+    const remote = await fetchTransactionStatus(appointment.esewa_transaction_uuid!, appointment.payment_amount);
+    if (
+        remote.status !== "COMPLETE" ||
+        Number(remote.total_amount) !== appointment.payment_amount ||
+        (remote.transaction_uuid && remote.transaction_uuid !== appointment.esewa_transaction_uuid)
+    ) {
+        throw new AppError("eSewa has not confirmed this payment", 400);
+    }
+
+    await markPaid(appointment._id, payload.transaction_code);
+    const updated = await Appointment.findById(appointment._id);
+
+    sendResponse(res, { message: "Payment confirmed", data: updated, statusCode: 200 });
 });
 
+//* POST /appointments/:id/esewa/check
+// For people who paid but closed the browser before coming back: ask eSewa about the
+// latest attempt and update the appointment if it was paid.
+export const checkEsewaPayment = catchAsync(async (req, res) => {
+    requireEsewa();
+    const appointment = await findOwnEsewaAppointment(String(req.params.id), req.user._id.toString());
 
-// ==================== MARK CASH PAYMENT AS PAID ====================
-
-export const markCashPaymentPaid = catchAsync(async (req, res) => {
-    const { id } = req.params;
-
-    if (!mongoose.isValidObjectId(id)) {
-        throw new AppError("Invalid payment ID", 400);
+    if (appointment.payment_status !== PaymentStatus.PAID) {
+        if (!appointment.esewa_transaction_uuid) {
+            throw new AppError("No eSewa payment has been started for this appointment yet", 400);
+        }
+        const remote = await fetchTransactionStatus(appointment.esewa_transaction_uuid, appointment.payment_amount);
+        if (remote.status === "COMPLETE" && Number(remote.total_amount) === appointment.payment_amount) {
+            await markPaid(appointment._id, remote.ref_id ?? undefined);
+        }
     }
 
-    const payment = await Payment.findById(id);
-
-    if (!payment) {
-        throw new AppError("Payment not found", 404);
-    }
-
-    if (payment.method !== PaymentMethod.COD) {
-        throw new AppError(
-            "Only cash payments can be marked manually",
-            400
-        );
-    }
-
-    if (payment.status !== PaymentStatus.PAID) {
-        payment.status = PaymentStatus.PAID;
-        payment.paid_at = new Date();
-
-        await payment.save();
-    }
-
-    res.status(200).json({
-        message: "Cash payment marked as paid",
-        success: true,
-        data: payment,
-    });
-});
-// ==================== GET PAYMENTS ====================
-
-export const listPayments = catchAsync(async (req, res) => {
-    if (!req.user) {
-        throw new AppError("Authentication required", 401);
-    }
-
-    // Admins can see all payments.
-    // Citizens can only see their own payments.
-    const filter =
-        req.user.role === "ADMIN"
-            ? {}
-            : { created_by: req.user._id };
-
-    const payments = await Payment.find(filter)
-        .sort({ createdAt: -1 });
-
-    res.status(200).json({
-        message: "Payments retrieved successfully",
-        success: true,
-        data: payments,
+    const updated = await Appointment.findById(appointment._id);
+    sendResponse(res, {
+        message: updated?.payment_status === PaymentStatus.PAID ? "Payment confirmed" : "Payment not completed yet",
+        data: updated,
+        statusCode: 200,
     });
 });

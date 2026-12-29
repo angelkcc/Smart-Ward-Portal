@@ -75,8 +75,10 @@ export function ComplaintActions({
   }
 
   const activeDepartments = (departments.data ?? []).filter((d) => d.active);
-  // Staff = accounts with the ADMIN role (the backend has no separate staff role).
-  const staff = (users.data ?? []).filter((u) => u.role === "ADMIN");
+  // Staff = accounts with the ADMIN or SUPER_ADMIN role (the backend has no separate staff role).
+  const staff = (users.data ?? []).filter(
+    (u) => u.role === "ADMIN" || u.role === "SUPER_ADMIN",
+  );
 
   return (
     <Card className="space-y-8">

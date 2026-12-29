@@ -67,3 +67,25 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
   }
   return <>{children}</>;
 }
+
+/** UI-only guard for the user-management area. The backend enforces the real rule (403). */
+export function RequireSuperAdmin({ children }: { children: ReactNode }) {
+  const { user, loading, isSuperAdmin } = useAuth();
+  if (loading) return <LoadingBlock label="Checking your session…" />;
+  if (!user) return <LoginPrompt />;
+  if (!isSuperAdmin) {
+    return (
+      <EmptyState
+        icon="shield"
+        title="Super Admin only"
+        description="Only the Super Admin can manage user roles."
+        action={
+          <ButtonLink href="/admin" variant="secondary">
+            Back to dashboard
+          </ButtonLink>
+        }
+      />
+    );
+  }
+  return <>{children}</>;
+}

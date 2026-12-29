@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/ui/Layout";
 import { useToast } from "@/components/ui/Toast";
+import { PaymentBadge } from "@/components/payment/PaymentSection";
+import { formatNpr } from "@/lib/esewa";
 import {
   listAppointments,
   updateAppointment,
@@ -14,12 +16,6 @@ import type {
   Appointment,
   AppointmentStatus,
 } from "@/types";
-import {
-  listPayments,
-  markCashPaymentPaid,
-} from "@/services/payment.service";
-
-import type { Payment } from "@/types";
 
 function formatStatus(status: AppointmentStatus) {
   return status.charAt(0) + status.slice(1).toLowerCase();
@@ -55,56 +51,27 @@ export default function AdminAppointmentsPage() {
   const [preferredDate, setPreferredDate] = useState("");
   const [preferredTime, setPreferredTime] = useState("");
   const [adminNote, setAdminNote] = useState("");
-  const [payments, setPayments] = useState<Payment[]>([]);
-  const [confirmingPaymentId, setConfirmingPaymentId] =
-  useState<string | null>(null);
 
   const fetchAppointments = useCallback(async () => {
-  setLoading(true);
+    setLoading(true);
 
-  try {
-    const [appointmentResult, paymentResult] = await Promise.all([
-      listAppointments(),
-      listPayments(),
-    ]);
-
-    setAppointments(appointmentResult);
-    setPayments(paymentResult);
-  } catch (error) {
-    toast.error(
-      error instanceof Error
-        ? error.message
-        : "Could not load appointments.",
-    );
-  } finally {
-    setLoading(false);
-  }
-}, [toast]);
+    try {
+      const result = await listAppointments();
+      setAppointments(result);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not load appointments.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
 
   useEffect(() => {
     void fetchAppointments();
   }, [fetchAppointments]);
-
-  async function handleCashPaymentConfirmation(paymentId: string) {
-  setConfirmingPaymentId(paymentId);
-
-  try {
-    await markCashPaymentPaid(paymentId);
-
-    toast.success("Cash payment confirmed successfully.");
-
-    const updatedPayments = await listPayments();
-    setPayments(updatedPayments);
-  } catch (error) {
-    toast.error(
-      error instanceof Error
-        ? error.message
-        : "Could not confirm cash payment.",
-    );
-  } finally {
-    setConfirmingPaymentId(null);
-  }
-}
 
   function openReview(appointment: Appointment) {
     setSelectedId(appointment._id);
@@ -262,6 +229,10 @@ export default function AdminAppointmentsPage() {
             {appointments.map((appointment) => {
               const isSelected = selectedId === appointment._id;
               const isUpdating = updatingId === appointment._id;
+              // An eSewa appointment cannot be approved until the payment is confirmed.
+              const awaitingPayment =
+                appointment.payment_method === "ESEWA" &&
+                appointment.payment_status !== "PAID";
 
               const applicant =
                 typeof appointment.created_by === "object"
@@ -286,6 +257,7 @@ export default function AdminAppointmentsPage() {
                           >
                             {formatStatus(appointment.status)}
                           </span>
+                          <PaymentBadge appointment={appointment} />
                         </div>
 
                         <p className="mt-2 text-sm text-slate-500">
@@ -393,74 +365,6 @@ export default function AdminAppointmentsPage() {
                             />
                           </div>
                         </div>
-                        {(() => {
-                            const payment = payments.find(
-                              (item) => item.appointment === appointment._id,
-                            );
-
-                            return (
-                              <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                                <h4 className="text-sm font-bold text-slate-900">
-                                  Payment Details
-                                </h4>
-
-                                {payment ? (
-                                  <>
-                                    <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                                      <div>
-                                        <p className="text-xs text-slate-500">Method</p>
-                                        <p className="mt-1 text-sm font-semibold text-slate-900">
-                                          {payment.method === "ESEWA"
-                                            ? "eSewa"
-                                            : "Cash at ward office"}
-                                        </p>
-                                      </div>
-
-                                      <div>
-                                        <p className="text-xs text-slate-500">Amount</p>
-                                        <p className="mt-1 text-sm font-semibold text-slate-900">
-                                          Rs. {payment.amount}
-                                        </p>
-                                      </div>
-
-                                      <div>
-                                        <p className="text-xs text-slate-500">Status</p>
-                                        <p className="mt-1 text-sm font-bold text-slate-900">
-                                          {payment.status}
-                                        </p>
-                                      </div>
-                                    </div>
-
-                                    {payment.method === "COD" &&
-                                      payment.status === "PENDING" && (
-                                        <Button
-                                          variant="primary"
-                                          size="sm"
-                                          loading={confirmingPaymentId === payment._id}
-                                          disabled={confirmingPaymentId !== null}
-                                          onClick={() =>
-                                            handleCashPaymentConfirmation(payment._id)
-                                          }
-                                        >
-                                          <Icon name="checkCircle" className="mr-2 h-4 w-4" />
-                                          Mark Cash as Paid
-                                        </Button>
-                                      )}
-
-                                    {payment.status === "PAID" && (
-                                      <p className="mt-3 text-sm font-semibold text-green-700">
-                                        Payment completed
-                                      </p>
-                                    )}
-                                  </>
-                                ) : (
-                                  <p className="mt-2 text-sm text-slate-500">
-                                    No payment initiated.
-                                  </p>
-                                )}
-                              </div>
-                            );
-                              })()}
 
                         <div className="mt-5">
                           <label
@@ -487,12 +391,32 @@ export default function AdminAppointmentsPage() {
                           </p>
                         )}
 
+                        <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                            Payment
+                          </p>
+                          <p className="mt-1">
+                            {appointment.payment_method === "ESEWA"
+                              ? "Online via eSewa"
+                              : "Cash at office"}
+                            {(appointment.payment_amount ?? 0) > 0 &&
+                              ` · ${formatNpr(appointment.payment_amount ?? 0)}`}
+                            {appointment.esewa_transaction_code &&
+                              ` · eSewa ref ${appointment.esewa_transaction_code}`}
+                          </p>
+                          {awaitingPayment && (
+                            <p className="mt-2 font-medium text-amber-800">
+                              Waiting for the eSewa payment. This request cannot
+                              be approved until it is paid.
+                            </p>
+                          )}
+                        </div>
                         <div className="mt-6 flex flex-wrap gap-3">
                           <Button
                             variant="primary"
                             size="sm"
                             loading={isUpdating}
-                            disabled={isUpdating}
+                            disabled={isUpdating || awaitingPayment}
                             onClick={() =>
                               handleUpdate(appointment, "APPROVED")
                             }

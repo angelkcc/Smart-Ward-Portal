@@ -10,8 +10,7 @@ import { Container, PageHeader } from "@/components/ui/Layout";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
-import { listPayments } from "@/services/payment.service";
-import type { Payment } from "@/types";
+import { PaymentSection } from "@/components/payment/PaymentSection";
 
 function StatusBadge({ status }: { status: Appointment["status"] }) {
   const styles = {
@@ -32,31 +31,28 @@ export default function MyAppointmentsPage() {
   const toast = useToast();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
-const [payments, setPayments] = useState<Payment[]>([]);
-const fetchAppointments = useCallback(async () => {
-  setLoading(true);
 
-  try {
-    const [appointmentResult, paymentResult] = await Promise.all([
-      listAppointments(),
-      listPayments(),
-    ]);
+  const fetchAppointments = useCallback(async () => {
+    setLoading(true);
 
-    setAppointments(appointmentResult);
-    setPayments(paymentResult);
-  } catch (error) {
-    toast.error(
-      error instanceof Error
-        ? error.message
-        : "Could not load your appointments.",
-    );
-  } finally {
-    setLoading(false);
-  }
-}, [toast]);
-useEffect(() => {
-  fetchAppointments();
-}, [fetchAppointments]);
+    try {
+      const result = await listAppointments();
+      setAppointments(result);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not load your appointments.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    void fetchAppointments();
+  }, [fetchAppointments]);
+
   return (
     <RequireAuth>
       <div className="min-h-screen bg-slate-50">
@@ -153,60 +149,10 @@ useEffect(() => {
                     </div>
                   </div>
 
-                  
-                  {(() => {
-  const payment = payments.find(
-    (item) => item.appointment === appointment._id,
-  );
-
-  return (
-    <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
-      <h3 className="text-sm font-bold text-slate-900">
-        Payment Information
-      </h3>
-
-      {payment ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <div>
-            <p className="text-xs text-slate-500">Payment method</p>
-            <p className="mt-1 text-sm font-semibold text-slate-900">
-              {payment.method === "ESEWA"
-                ? "eSewa"
-                : "Cash at ward office"}
-            </p>
-          </div>
-
-          <div>
-            <p className="text-xs text-slate-500">Amount</p>
-            <p className="mt-1 text-sm font-semibold text-slate-900">
-              Rs. {payment.amount}
-            </p>
-          </div>
-
-          <div>
-            <p className="text-xs text-slate-500">Payment status</p>
-            <span
-              className={`mt-1 inline-block rounded-full px-3 py-1 text-xs font-bold ${
-                payment.status === "PAID"
-                  ? "bg-green-100 text-green-800"
-                  : payment.status === "FAILED"
-                    ? "bg-red-100 text-red-800"
-                    : "bg-amber-100 text-amber-800"
-              }`}
-            >
-              {payment.status}
-            </span>
-          </div>
-        </div>
-      ) : (
-        <p className="mt-2 text-sm text-slate-500">
-          No payment has been initiated for this appointment.
-        </p>
-      )}
-    </div>
-  );
-})()}
-
+                  <PaymentSection
+                    appointment={appointment}
+                    onChanged={fetchAppointments}
+                  />
                   {appointment.admin_note && (
                     <div className="mt-5 rounded-xl bg-blue-50 p-4">
                       <p className="text-sm font-bold text-blue-950">

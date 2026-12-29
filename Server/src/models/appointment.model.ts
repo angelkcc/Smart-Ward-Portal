@@ -4,6 +4,7 @@ import {
     AppointmentService,
     AppointmentStatus,
 } from "../types/appointment.types";
+import { PaymentMethod, PaymentStatus } from "../types/payment.types";
 
 interface IAppointment extends Document {
     full_name: string;
@@ -14,6 +15,12 @@ interface IAppointment extends Document {
     reason: string;
     status: AppointmentStatus;
     admin_note?: string;
+    payment_method: PaymentMethod;
+    payment_status: PaymentStatus;
+    payment_amount: number;
+    esewa_transaction_uuid?: string;
+    esewa_transaction_code?: string;
+    paid_at?: Date;
     created_by: mongoose.Types.ObjectId;
 }
 
@@ -58,6 +65,35 @@ const appointmentSchema = new mongoose.Schema<IAppointment>(
             type: String,
             default: "",
             trim: true,
+        },
+        // ---- payment (older appointments without these fields read as CASH / PAY_AT_OFFICE) ----
+        payment_method: {
+            type: String,
+            enum: Object.values(PaymentMethod),
+            default: PaymentMethod.CASH,
+        },
+        payment_status: {
+            type: String,
+            enum: Object.values(PaymentStatus),
+            default: PaymentStatus.PAY_AT_OFFICE,
+        },
+        // Fee in NPR, copied from the server fee table when the request is created
+        payment_amount: {
+            type: Number,
+            default: 0,
+            min: [0, "Payment amount cannot be negative"],
+        },
+        // Unique id of the latest eSewa payment attempt (sent to eSewa as transaction_uuid)
+        esewa_transaction_uuid: {
+            type: String,
+            index: { unique: true, sparse: true },
+        },
+        // eSewa's own reference code, stored after a successful payment
+        esewa_transaction_code: {
+            type: String,
+        },
+        paid_at: {
+            type: Date,
         },
         created_by: {
             type: mongoose.Schema.Types.ObjectId,

@@ -19,12 +19,17 @@ const ADMIN_NAV: Array<{ href: string; label: string; icon: IconName }> = [
   { href: "/admin/projects", label: "Projects", icon: "document" },
 ];
 
+// Shown only to the Super Admin.
+const SUPER_ADMIN_NAV: Array<{ href: string; label: string; icon: IconName }> = [
+  { href: "/admin/users", label: "User management", icon: "users" },
+];
+
 function isActive(pathname: string, href: string) {
   return href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
 }
 
 export function AdminShell({ children }: { children: ReactNode }) {
-  const { user, loading, isAdmin, logout } = useAuth();
+  const { user, loading, isAdmin, isSuperAdmin, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
@@ -63,7 +68,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   const nav = (
     <nav aria-label="Admin" className="flex flex-col gap-1">
-      {ADMIN_NAV.map((item) => (
+      {(isSuperAdmin ? [...ADMIN_NAV, ...SUPER_ADMIN_NAV] : ADMIN_NAV).map((item) => (
         <Link
           key={item.href}
           href={item.href}
