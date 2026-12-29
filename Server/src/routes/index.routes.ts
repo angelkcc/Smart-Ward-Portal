@@ -6,7 +6,7 @@ import complaintRoutes from "./complaint.routes";
 import departmentRoutes from "./department.routes";
 import projectRoutes from "./project.routes";
 import appointmentRoutes from "./appointment.routes";
-import paymentRoutes from "./payment.routes";
+
 
 const router= express.Router();
 
@@ -18,7 +18,7 @@ router.use('/complaints',complaintRoutes);
 router.use("/departments",departmentRoutes);
 router.use("/projects",projectRoutes);
 router.use("/appointments",appointmentRoutes);
-router.use("/payments", paymentRoutes);
+
 
 
 export default router;
