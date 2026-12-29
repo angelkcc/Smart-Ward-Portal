@@ -1,6 +1,7 @@
 
 "use client";
 
+import Image from "next/image";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { useI18n } from "@/context/I18nContext";
@@ -51,22 +52,33 @@ export function Hero() {
               <Icon name="chat" className="mr-2 h-4 w-4" />
               {t("hero.cta.complaint")}
             </ButtonLink>
-          
-           {/* Appointment button */}
-          <ButtonLink href="/appointments/new" variant="outlineLight" size="lg">
-           <Icon name="clock" className="mr-2 h-4 w-4" />Book an Appointment
-          </ButtonLink>
+
+            <ButtonLink href="/appointments/new" variant="outlineLight" size="lg">
+              <Icon name="clock" className="mr-2 h-4 w-4" />
+              Book an Appointment
+            </ButtonLink>
+          </div>
         </div>
-       </div>
+
         <div className="rounded-3xl border border-white/15 bg-white p-6 text-slate-900 shadow-2xl shadow-black/20 sm:p-8">
-          <div className="flex items-center gap-3">
-            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-900">
-              <Icon name="building" className="h-6 w-6" />
+          <div className="flex items-center gap-4">
+            {/* Smart Ward Portal Logo */}
+            <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-blue-100 bg-white shadow-sm">
+              <Image
+                src="/images/ward-badge.webp"
+                alt="Smart Ward Portal - Ward No. 9"
+                width={64}
+                height={64}
+                className="h-full w-full object-contain"
+                priority
+              />
             </span>
+
             <div>
               <p className="text-xs font-bold uppercase tracking-widest text-teal-700">
                 Ward No. 9
               </p>
+
               <h2 className="text-xl font-bold text-slate-900">
                 {t("hero.deptTitle")}
               </h2>
@@ -74,7 +86,7 @@ export function Hero() {
           </div>
 
           <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {DEPARTMENTS.map((dept, index) => (
+            {DEPARTMENTS.map((dept) => (
               <div
                 key={dept.key}
                 className="flex min-h-20 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 transition-colors hover:border-blue-200 hover:bg-blue-50"
@@ -82,6 +94,7 @@ export function Hero() {
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-900">
                   <Icon name={dept.icon} className="h-5 w-5" />
                 </span>
+
                 <span className="text-sm font-semibold leading-snug text-slate-800">
                   {t(dept.key)}
                 </span>
