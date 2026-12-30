@@ -1,15 +1,17 @@
-
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { RequireAuth } from "@/components/layout/RequireAuth";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { Alert } from "@/components/ui/Feedback";
+import { SelectField, TextArea, TextField } from "@/components/ui/Field";
+import { Icon, type IconName } from "@/components/ui/Icon";
 import { Card } from "@/components/ui/Layout";
-import { toApiError } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
+import { toApiError } from "@/lib/api";
 import { formatNpr, submitEsewaForm } from "@/lib/esewa";
+import { cn } from "@/lib/format";
 import {
   createAppointment,
   getPaymentOptions,
@@ -31,6 +33,124 @@ const SERVICES: { value: AppointmentService; label: string }[] = [
   { value: "OTHER", label: "Other Service" },
 ];
 
+/**
+ * Where the payment options stand. The form used to hide a failed request, which made
+ * "the server could not be reached" look exactly like "no fee has been set".
+ * Now each situation has its own state and its own message.
+ */
+type OptionsState =
+  | { status: "loading" }
+  | { status: "ready"; options: PaymentOptions }
+  | { status: "error" };
+
+/** A titled block of the form. */
+function Section({
+  title,
+  description,
+  className,
+  children,
+}: {
+  title: string;
+  description?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={cn("space-y-5", className)}>
+      <div>
+        <h2 className="text-lg font-bold text-slate-900">{title}</h2>
+        {description && (
+          <p className="mt-1 text-sm leading-6 text-slate-600">{description}</p>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** One selectable payment card (selected, unselected and disabled looks). */
+function PaymentOptionCard({
+  value,
+  checked,
+  disabled,
+  icon,
+  title,
+  description,
+  onSelect,
+}: {
+  value: PaymentMethod;
+  checked: boolean;
+  disabled?: boolean;
+  icon: IconName;
+  title: string;
+  description: string;
+  onSelect: () => void;
+}) {
+  const selected = checked && !disabled;
+  return (
+    <label
+      className={cn(
+        "flex gap-4 rounded-xl border p-4 transition-colors",
+        "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-teal-600",
+        disabled
+          ? "cursor-not-allowed border-slate-200 bg-slate-50"
+          : selected
+            ? "cursor-pointer border-blue-800 bg-blue-50 ring-1 ring-blue-800"
+            : "cursor-pointer border-slate-300 bg-white hover:border-blue-300 hover:bg-blue-50/50",
+      )}
+    >
+      <input
+        type="radio"
+        name="payment_method"
+        value={value}
+        checked={checked}
+        disabled={disabled}
+        onChange={onSelect}
+        className="sr-only"
+      />
+      <span
+        className={cn(
+          "flex h-11 w-11 shrink-0 items-center justify-center rounded-lg",
+          disabled
+            ? "bg-slate-200 text-slate-500"
+            : selected
+              ? "bg-blue-900 text-white"
+              : "bg-blue-50 text-blue-900",
+        )}
+      >
+        <Icon name={icon} className="h-5 w-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span
+          className={cn(
+            "block text-base font-semibold",
+            disabled ? "text-slate-500" : "text-slate-900",
+          )}
+        >
+          {title}
+        </span>
+        <span
+          className={cn(
+            "mt-0.5 block text-sm leading-6",
+            disabled ? "text-slate-500" : "text-slate-600",
+          )}
+        >
+          {description}
+        </span>
+      </span>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2",
+          selected ? "border-blue-800 bg-blue-800" : "border-slate-300 bg-white",
+        )}
+      >
+        {selected && <span className="h-2 w-2 rounded-full bg-white" />}
+      </span>
+    </label>
+  );
+}
+
 function Form() {
   const router = useRouter();
   const toast = useToast();
@@ -44,28 +164,45 @@ function Form() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
-  const [options, setOptions] = useState<PaymentOptions | null>(null);
+  const [optionsState, setOptionsState] = useState<OptionsState>({
+    status: "loading",
+  });
+  const [optionsAttempt, setOptionsAttempt] = useState(0);
 
   // Fees and eSewa availability come from the server (the browser never decides the amount).
   useEffect(() => {
     let cancelled = false;
     getPaymentOptions()
-      .then((result) => {
-        if (!cancelled) setOptions(result);
+      .then((options) => {
+        if (!cancelled) setOptionsState({ status: "ready", options });
       })
       .catch(() => {
-        // If this fails the form still works with "Cash at office".
+        if (!cancelled) setOptionsState({ status: "error" });
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [optionsAttempt]);
 
-  const fee = service && options ? options.fees[service] : 0;
-  const esewaAvailable = Boolean(options?.esewa_enabled && fee > 0);
-  // If the chosen service has no online fee, fall back to cash automatically.
+  function retryOptions() {
+    setOptionsState({ status: "loading" });
+    setOptionsAttempt((n) => n + 1);
+  }
+
+  const options = optionsState.status === "ready" ? optionsState.options : null;
+  const fee = service && options ? (options.fees[service] ?? 0) : 0;
+  const esewaConfigured = Boolean(options?.esewa_enabled);
+  const esewaAvailable = esewaConfigured && fee > 0;
+  // If the chosen service cannot be paid online, fall back to cash automatically.
   const effectiveMethod: PaymentMethod =
     paymentMethod === "ESEWA" && esewaAvailable ? "ESEWA" : "CASH";
+
+  // Short text for the disabled eSewa card. The full explanation of WHY it is off is
+  // shown once, in the notice below the cards (loading / failed to load / not set up / no fee).
+  const esewaOffReason =
+    optionsState.status === "loading"
+      ? "Checking availability…"
+      : "Currently unavailable for this service.";
 
   const today = new Date();
   const minimumDate = [
@@ -129,67 +266,53 @@ function Form() {
   }
 
   return (
-    <Card className="mx-auto max-w-3xl !p-6 sm:!p-8">
-      <div className="mb-7">
-        <p className="text-sm font-bold uppercase tracking-widest text-teal-700">
-          Ward No. 9
-        </p>
-        <h2 className="mt-2 text-2xl font-bold text-slate-900">
-          Appointment application
-        </h2>
-        <p className="mt-2 text-sm leading-7 text-slate-600">
-          Complete the form below to request an appointment at the ward office.
-          Your request will remain pending until reviewed by an administrator.
-        </p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-5">
+    <Card>
+      <form onSubmit={handleSubmit} className="space-y-8">
         {error && (
           <Alert tone="error" title="Could not submit appointment">
             {error}
           </Alert>
         )}
 
-        <div>
-          <label htmlFor="full_name" className="mb-2 block text-sm font-semibold text-slate-700">
-            Full name
-          </label>
-          <input
-            id="full_name"
-            required
-            minLength={3}
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            placeholder="Enter your full name"
-            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
-          />
-        </div>
+        <Section
+          title="Your details"
+          description="We use these details to contact you about your appointment."
+        >
+          <div className="grid gap-5 sm:grid-cols-2">
+            <TextField
+              label="Full name"
+              required
+              minLength={3}
+              autoComplete="name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Enter your full name"
+            />
+            <TextField
+              label="Phone number"
+              required
+              type="tel"
+              autoComplete="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="Enter your contact number"
+            />
+          </div>
+        </Section>
 
-        <div>
-          <label htmlFor="phone" className="mb-2 block text-sm font-semibold text-slate-700">
-            Phone number
-          </label>
-          <input
-            id="phone"
-            required
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="Enter your contact number"
-            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="service" className="mb-2 block text-sm font-semibold text-slate-700">
-            Select service
-          </label>
-          <select
-            id="service"
+        <Section
+          title="Service and schedule"
+          description="Choose the service you need and when you would like to visit."
+          className="border-t border-slate-200 pt-8"
+        >
+          <SelectField
+            label="Select service"
             required
             value={service}
-            onChange={(e) => setService(e.target.value as AppointmentService | "")}
-            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
+            onChange={(e) =>
+              setService(e.target.value as AppointmentService | "")
+            }
           >
             <option value="">Choose a service</option>
             {SERVICES.map((item) => (
@@ -197,133 +320,166 @@ function Form() {
                 {item.label}
               </option>
             ))}
-          </select>
-        </div>
+          </SelectField>
 
-        <div className="grid gap-5 sm:grid-cols-2">
-          <div>
-            <label htmlFor="date" className="mb-2 block text-sm font-semibold text-slate-700">
-              Preferred date
-            </label>
-            <input
-              id="date"
+          <div className="grid gap-5 sm:grid-cols-2">
+            <TextField
+              label="Preferred date"
               required
               type="date"
               min={minimumDate}
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
             />
-          </div>
-
-          <div>
-            <label htmlFor="time" className="mb-2 block text-sm font-semibold text-slate-700">
-              Preferred time
-            </label>
-            <input
-              id="time"
+            <TextField
+              label="Preferred time"
               required
               type="time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
             />
           </div>
-        </div>
 
-        <div>
-          <label htmlFor="reason" className="mb-2 block text-sm font-semibold text-slate-700">
-            Reason for appointment
-          </label>
-          <textarea
-            id="reason"
+          <TextArea
+            label="Reason for appointment"
             required
             minLength={5}
             rows={4}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Briefly explain what you need help with..."
-            className="w-full resize-y rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
+            hint="At least 5 characters."
           />
-        </div>
+        </Section>
 
-        {service && (
-          <fieldset className="space-y-3">
-            <legend className="mb-1 block text-sm font-semibold text-slate-700">
-              Payment method
-            </legend>
-            <p className="text-sm text-slate-600">
-              {fee > 0
-                ? `Service fee: ${formatNpr(fee)}`
-                : "No online fee is set for this service. Any fee will be confirmed at the ward office."}
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label
-                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
-                  effectiveMethod === "CASH"
-                    ? "border-blue-700 bg-blue-50 ring-2 ring-blue-100"
-                    : "border-slate-300 bg-white"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="payment_method"
-                  value="CASH"
-                  checked={effectiveMethod === "CASH"}
-                  onChange={() => setPaymentMethod("CASH")}
-                  className="mt-1"
-                />
-                <span>
-                  <span className="block text-sm font-semibold text-slate-900">
-                    Cash at office
-                  </span>
-                  <span className="block text-xs text-slate-600">
-                    Pay when you visit the ward office.
-                  </span>
-                </span>
-              </label>
-              <label
-                className={`flex items-start gap-3 rounded-xl border p-4 transition ${
-                  esewaAvailable ? "cursor-pointer" : "cursor-not-allowed opacity-60"
-                } ${
-                  effectiveMethod === "ESEWA"
-                    ? "border-blue-700 bg-blue-50 ring-2 ring-blue-100"
-                    : "border-slate-300 bg-white"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="payment_method"
-                  value="ESEWA"
-                  checked={effectiveMethod === "ESEWA"}
-                  disabled={!esewaAvailable}
-                  onChange={() => setPaymentMethod("ESEWA")}
-                  className="mt-1"
-                />
-                <span>
-                  <span className="block text-sm font-semibold text-slate-900">
-                    Pay via eSewa
-                  </span>
-                  <span className="block text-xs text-slate-600">
-                    {esewaAvailable
-                      ? `Pay ${formatNpr(fee)} online now.`
-                      : "Not available for this service."}
-                  </span>
-                </span>
-              </label>
-            </div>
-          </fieldset>
-        )}
-        <div className="rounded-xl bg-blue-50 p-4 text-sm leading-6 text-blue-900">
-          Submitting this form sends an appointment request. It does not
-          guarantee your preferred date or time. Please wait for approval
-          from the ward office.
-        </div>
+        <Section
+          title="Payment"
+          description="Pay the service fee in cash at the ward office, or online with eSewa."
+          className="border-t border-slate-200 pt-8"
+        >
+          {!service ? (
+            <Alert tone="info">
+              Select a service above to see its fee and the payment options.
+            </Alert>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                <div>
+                  <p className="text-sm font-semibold text-slate-800">
+                    Service fee
+                  </p>
+                  <p className="text-sm text-slate-600">
+                    {fee > 0
+                      ? "Amount set by the ward office"
+                      : "No online fee is set for this service"}
+                  </p>
+                </div>
+                <p
+                  className={cn(
+                    "shrink-0 whitespace-nowrap text-2xl font-bold",
+                    fee > 0 ? "text-blue-900" : "text-slate-400",
+                  )}
+                >
+                  {fee > 0 ? formatNpr(fee) : "—"}
+                </p>
+              </div>
 
-        <Button type="submit" size="lg" loading={submitting} className="w-full">{effectiveMethod === "ESEWA"
-            ? `Submit and pay ${formatNpr(fee)} with eSewa`
-            : "Submit appointment request"}
-        </Button>
+              <fieldset>
+                <legend className="sr-only">Payment method</legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <PaymentOptionCard
+                    value="CASH"
+                    checked={effectiveMethod === "CASH"}
+                    icon="building"
+                    title="Cash at office"
+                    description="Pay in cash when you visit the ward office."
+                    onSelect={() => setPaymentMethod("CASH")}
+                  />
+                  <PaymentOptionCard
+                    value="ESEWA"
+                    checked={effectiveMethod === "ESEWA"}
+                    disabled={!esewaAvailable}
+                    icon="wallet"
+                    title="Pay via eSewa"
+                    description={
+                      esewaAvailable
+                        ? `Pay ${formatNpr(fee)} online now, securely through eSewa.`
+                        : esewaOffReason
+                    }
+                    onSelect={() => setPaymentMethod("ESEWA")}
+                  />
+                </div>
+              </fieldset>
+
+              {optionsState.status === "error" && (
+                <Alert tone="warning" title="Online payment options not loaded">
+                  <p>
+                    You can still book and pay in cash at the office, or try
+                    again.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={retryOptions}
+                    className="mt-2 text-sm font-semibold text-blue-900 underline underline-offset-4 hover:text-blue-800"
+                  >
+                    Try again
+                  </button>
+                </Alert>
+              )}
+
+              {optionsState.status === "ready" && !esewaConfigured && (
+                <Alert tone="info">
+                  Online payment is not available right now. You can pay in
+                  cash at the ward office.
+                </Alert>
+              )}
+
+              {optionsState.status === "ready" &&
+                esewaConfigured &&
+                fee <= 0 && (
+                  <Alert tone="info">
+                    No online fee is set for this service. Any fee will be
+                    confirmed at the ward office.
+                  </Alert>
+                )}
+
+              {effectiveMethod === "ESEWA" && (
+                <Alert tone="info" title="You will pay on eSewa">
+                  After you submit, you will be taken to eSewa to pay{" "}
+                  {formatNpr(fee)}. Your request is marked as paid only after
+                  eSewa confirms the payment.
+                </Alert>
+              )}
+            </>
+          )}
+        </Section>
+
+        <Alert tone="info" title="What happens next">
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6">
+            <li>Your request is sent to the ward office for review.</li>
+            <li>It does not guarantee your preferred date or time.</li>
+            <li>
+              You can follow its status, and any payment, under My
+              appointments.
+            </li>
+          </ul>
+        </Alert>
+
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Button
+            type="submit"
+            size="lg"
+            loading={submitting}
+            className="sm:flex-1"
+          >
+            {effectiveMethod === "ESEWA"
+              ? "Submit and pay with eSewa"
+              : "Submit appointment request"}
+          </Button>
+          <ButtonLink href="/appointments" variant="secondary" size="lg">
+            My appointments
+          </ButtonLink>
+        </div>
       </form>
     </Card>
   );
