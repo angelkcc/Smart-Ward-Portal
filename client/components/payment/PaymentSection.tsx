@@ -1,32 +1,37 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { toApiError } from "@/lib/api";
-import { formatNpr, submitEsewaForm } from "@/lib/esewa";
+import { paymentSummary } from "@/lib/appointment";
+import {
+  formatNpr,
+  rememberPayingAppointment,
+  submitEsewaForm,
+} from "@/lib/esewa";
 import {
   checkEsewaPayment,
   initiateEsewaPayment,
 } from "@/services/appointment.service";
 import type { Appointment } from "@/types";
 
+const BADGE_STYLES = {
+  green: "bg-green-100 text-green-800",
+  amber: "bg-amber-100 text-amber-800",
+  slate: "bg-slate-100 text-slate-700",
+  sky: "bg-sky-100 text-sky-800",
+} as const;
+
 /** Small badge describing how an appointment is being paid. Used by the citizen and admin pages. */
 export function PaymentBadge({ appointment }: { appointment: Appointment }) {
-  const method = appointment.payment_method ?? "CASH";
-  const status = appointment.payment_status ?? "PAY_AT_OFFICE";
-  let label = "Cash at office";
-  let style = "bg-slate-100 text-slate-700";
-  if (method === "ESEWA" && status === "PAID") {
-    label = "eSewa · Paid";
-    style = "bg-green-100 text-green-800";
-  } else if (method === "ESEWA") {
-    label = "eSewa · Awaiting payment";
-    style = "bg-amber-100 text-amber-800";
-  }
+  const summary = paymentSummary(appointment);
   return (
-    <span className={`rounded-full px-3 py-1 text-xs font-bold ${style}`}>
-      {label}
+    <span
+      className={`rounded-full px-3 py-1 text-xs font-bold ${BADGE_STYLES[summary.tone]}`}
+    >
+      {summary.badge}
     </span>
   );
 }
@@ -46,12 +51,14 @@ export function PaymentSection({
   const method = appointment.payment_method ?? "CASH";
   const status = appointment.payment_status ?? "PAY_AT_OFFICE";
   const amount = appointment.payment_amount ?? 0;
+  const summary = paymentSummary(appointment);
   const needsPayment = method === "ESEWA" && status === "PENDING";
 
   async function payNow() {
     setPaying(true);
     try {
       const payload = await initiateEsewaPayment(appointment._id);
+      rememberPayingAppointment(appointment._id);
       toast.success("Redirecting to eSewa…");
       submitEsewaForm(payload);
     } catch (err) {
@@ -85,22 +92,13 @@ export function PaymentSection({
             Payment
           </p>
           <p className="mt-1 text-sm font-medium text-slate-900">
-            {method === "ESEWA" ? "Pay via eSewa" : "Cash at office"}
+            {method === "ESEWA" ? "Pay via eSewa" : "Cash at ward office"}
             {amount > 0 && ` · ${formatNpr(amount)}`}
           </p>
-          {method === "CASH" && (
-            <p className="mt-1 text-xs text-slate-500">
-              {amount > 0
-                ? "Please pay this fee in cash when you visit the ward office."
-                : "Any fee will be confirmed at the ward office."}
-            </p>
-          )}
-          {method === "ESEWA" && status === "PAID" && (
+          <p className="mt-1 text-xs text-slate-500">{summary.detail}</p>
+          {method === "ESEWA" && status === "PAID" && appointment.esewa_transaction_code && (
             <p className="mt-1 text-xs text-green-700">
-              Payment received
-              {appointment.esewa_transaction_code
-                ? ` · eSewa ref ${appointment.esewa_transaction_code}`
-                : ""}
+              eSewa ref {appointment.esewa_transaction_code}
             </p>
           )}
         </div>
@@ -109,9 +107,6 @@ export function PaymentSection({
 
       {needsPayment && (
         <div className="mt-4 space-y-3">
-          <p className="text-sm text-amber-800">
-            Your request will not be reviewed until the payment is completed.
-          </p>
           <div className="flex flex-wrap gap-3">
             <Button size="sm" onClick={payNow} loading={paying}>
               Pay {formatNpr(amount)} with eSewa
@@ -127,6 +122,13 @@ export function PaymentSection({
           </div>
         </div>
       )}
+
+      <Link
+        href={`/appointments/${appointment._id}`}
+        className="mt-4 inline-flex text-sm font-semibold text-blue-900 underline-offset-4 hover:underline"
+      >
+        View details →
+      </Link>
     </div>
   );
 }

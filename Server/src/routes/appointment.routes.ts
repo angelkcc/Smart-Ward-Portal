@@ -6,7 +6,9 @@ import {
     updateAppointment,
 } from "../controllers/appointment.controller";
 import {
+    changePaymentMethod,
     checkEsewaPayment,
+    confirmCashPayment,
     getPaymentOptions,
     initiateEsewaPayment,
     verifyEsewaPayment,
@@ -35,6 +37,11 @@ router.post("/", authenticate(), createAppointment);
 router.post("/esewa/verify", authenticate(), paymentLimiter, verifyEsewaPayment);
 router.post("/:id/esewa/initiate", authenticate(), paymentLimiter, initiateEsewaPayment);
 router.post("/:id/esewa/check", authenticate(), paymentLimiter, checkEsewaPayment);
+// The owner may switch between cash and eSewa until the appointment is paid
+router.patch("/:id/payment-method", authenticate(), paymentLimiter, changePaymentMethod);
+
+// Admin: confirm that the cash fee was received at the office
+router.post("/:id/cash/confirm", authenticate([Role.ADMIN]), confirmCashPayment);
 
 // Admin-only action
 router.patch("/:id", authenticate([Role.ADMIN]), updateAppointment);

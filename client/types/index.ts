@@ -209,7 +209,11 @@ export type AppointmentService =
   | "OTHER";
 
 export type PaymentMethod = "CASH" | "ESEWA";
-export type PaymentStatus = "PAY_AT_OFFICE" | "PENDING" | "PAID";
+export type PaymentStatus =
+  | "PAY_AT_OFFICE" // cash: still to be paid at the office until an admin confirms it
+  | "PENDING" // eSewa: waiting for the online payment
+  | "PAID" // confirmed (eSewa verified by the server, or cash confirmed by an admin)
+  | "NOT_REQUIRED"; // free service
 
 export interface AppointmentInput {
   full_name: string;
@@ -226,6 +230,45 @@ export interface AppointmentInput {
 export interface PaymentOptions {
   esewa_enabled: boolean;
   fees: Record<AppointmentService, number>;
+}
+
+/** Why eSewa cannot be used for a service (sent by the server). */
+export type EsewaUnavailableReason =
+  | "FREE_SERVICE"
+  | "DISABLED"
+  | "NO_ONLINE_FEE"
+  | "GATEWAY_NOT_CONFIGURED";
+
+/** Fees and payment settings of one service. Comes from GET /api/v1/services. */
+export interface ServiceConfig {
+  service: AppointmentService;
+  is_free: boolean;
+  /** Fee (NPR) when paying cash at the ward office */
+  cash_fee: number;
+  /** Fee (NPR) when paying online with eSewa */
+  online_fee: number;
+  /** The admin's switch for eSewa on this service */
+  esewa_enabled: boolean;
+  /** True only when a citizen can really pay online for this service right now */
+  esewa_available: boolean;
+  esewa_unavailable_reason: EsewaUnavailableReason | null;
+  /** "database" = saved by an admin; "environment"/"default" = not saved yet */
+  source: "database" | "environment" | "default";
+  updated_at: string | null;
+}
+
+export interface ServicesResponse {
+  services: ServiceConfig[];
+  /** False when the ESEWA_* settings (or CLIENT_URL) are missing on the server */
+  esewa_gateway_configured: boolean;
+}
+
+/** What an admin can change for a service. */
+export interface ServiceConfigInput {
+  is_free: boolean;
+  cash_fee: number;
+  online_fee: number;
+  esewa_enabled: boolean;
 }
 
 /** The signed form fields the browser must POST to eSewa. */
@@ -250,6 +293,7 @@ export interface Appointment {
   payment_amount?: number;
   esewa_transaction_code?: string;
   paid_at?: string;
+  payment_confirmed_by?: string;
   created_by: string | {
     _id: string;
     full_name: string;

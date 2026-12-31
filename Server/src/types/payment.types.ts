@@ -4,7 +4,8 @@ export enum PaymentMethod {
 }
 
 export enum PaymentStatus {
-    PAY_AT_OFFICE = "PAY_AT_OFFICE", // CASH: nothing to pay online
+    PAY_AT_OFFICE = "PAY_AT_OFFICE", // CASH: still to be paid at the office, until an admin confirms it
     PENDING = "PENDING",             // ESEWA: waiting for the payment to complete
-    PAID = "PAID",                   // ESEWA: payment confirmed by eSewa
+    PAID = "PAID",                   // confirmed: by eSewa (verified by the server) or by an admin (cash)
+    NOT_REQUIRED = "NOT_REQUIRED",   // free service, nothing to pay
 }

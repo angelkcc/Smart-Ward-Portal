@@ -17,6 +17,7 @@ const ADMIN_NAV: Array<{ href: string; label: string; icon: IconName }> = [
   { href: "/admin/departments", label: "Departments", icon: "building" },
   { href: "/admin/notices", label: "Notices", icon: "bell" },
   { href: "/admin/projects", label: "Projects", icon: "document" },
+  { href: "/admin/services", label: "Service fees", icon: "wallet" },
 ];
 
 // Shown only to the Super Admin.

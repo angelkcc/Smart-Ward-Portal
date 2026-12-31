@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { RequireAuth } from "@/components/layout/RequireAuth";
 import { ButtonLink } from "@/components/ui/Button";
 import { Alert, LoadingBlock } from "@/components/ui/Feedback";
 import { Card } from "@/components/ui/Layout";
 import { toApiError } from "@/lib/api";
-import { formatNpr } from "@/lib/esewa";
+import { formatNpr, readPayingAppointment } from "@/lib/esewa";
 import { verifyEsewaPayment } from "@/services/appointment.service";
 import type { Appointment } from "@/types";
 
@@ -61,7 +61,14 @@ function Success() {
             </>
           )}
         </p>
-        <ButtonLink href="/appointments">View my appointments</ButtonLink>
+        <div className="flex flex-col justify-center gap-3 sm:flex-row">
+          <ButtonLink href={`/appointments/${a._id}`}>
+            View appointment details
+          </ButtonLink>
+          <ButtonLink href="/appointments" variant="secondary">
+            View my appointments
+          </ButtonLink>
+        </div>
       </Card>
     );
   }
@@ -93,8 +100,12 @@ export function EsewaSuccess() {
   );
 }
 
+const noop = () => () => {};
+
 /** Page eSewa sends the citizen back to when the payment was cancelled or failed. */
 export function EsewaFailure() {
+  // The appointment id was saved in this browser tab just before leaving for eSewa.
+  const appointmentId = useSyncExternalStore(noop, readPayingAppointment, () => null);
   return (
     <Card className="mx-auto max-w-xl space-y-4">
       <Alert tone="error" title="Payment was not completed">
@@ -102,10 +113,19 @@ export function EsewaFailure() {
         request has been saved and is waiting for payment.
       </Alert>
       <p className="text-sm text-slate-600">
-        You can try again from My appointments, or choose to pay in cash at the
-        ward office.
+        You can try again, or choose to pay in cash at the ward office. Nothing
+        is marked as paid unless eSewa confirms the payment.
       </p>
-      <ButtonLink href="/appointments">Go to my appointments</ButtonLink>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <ButtonLink href={appointmentId ? `/appointments/${appointmentId}` : "/appointments"}>
+          {appointmentId ? "Back to my appointment" : "Go to my appointments"}
+        </ButtonLink>
+        {appointmentId && (
+          <ButtonLink href="/appointments" variant="secondary">
+            My appointments
+          </ButtonLink>
+        )}
+      </div>
     </Card>
   );
 }

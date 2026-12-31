@@ -5,7 +5,7 @@ import AppError from "../utils/appError.utlis";
 import { catchAsync } from "../utils/catchAsync.utlis";
 import sendResponse from "../utils/SendResponse.utlis";
 import { isStaff } from "../utils/role.utlis";
-import { getServiceFee } from "../config/serviceFees.config";
+import { esewaUnavailableMessage, getServiceConfig } from "../config/serviceFees.config";
 import { PaymentMethod, PaymentStatus } from "../types/payment.types";
 import {
     AppointmentService,
@@ -69,10 +69,22 @@ export const createAppointment = catchAsync(async (req, res) => {
         throw new AppError("Invalid payment method", 400);
     }
 
-    // The fee ALWAYS comes from the server fee table, never from the request.
-    const fee = getServiceFee(service);
-    if (payment_method === PaymentMethod.ESEWA && fee <= 0) {
-        throw new AppError("Online payment is not available for this service. Please choose cash at office.", 400);
+    // The fee and the available payment methods ALWAYS come from the server (database
+    // settings edited by an admin), never from the request.
+    const config = await getServiceConfig(service);
+
+    let paymentAmount: number;
+    let paymentStatus: PaymentStatus;
+    if (payment_method === PaymentMethod.ESEWA) {
+        if (!config.esewa_available) {
+            throw new AppError(esewaUnavailableMessage(config.esewa_unavailable_reason), 400);
+        }
+        paymentAmount = config.online_fee;
+        paymentStatus = PaymentStatus.PENDING;
+    } else {
+        // Cash stays "pay at office" until an admin confirms it. A free service needs no payment.
+        paymentAmount = config.is_free ? 0 : config.cash_fee;
+        paymentStatus = config.is_free ? PaymentStatus.NOT_REQUIRED : PaymentStatus.PAY_AT_OFFICE;
     }
 
     const appointment = await Appointment.create({
@@ -83,11 +95,8 @@ export const createAppointment = catchAsync(async (req, res) => {
         preferred_time,
         reason,
         payment_method,
-        payment_amount: fee,
-        payment_status:
-            payment_method === PaymentMethod.ESEWA
-                ? PaymentStatus.PENDING
-                : PaymentStatus.PAY_AT_OFFICE,
+        payment_amount: paymentAmount,
+        payment_status: paymentStatus,
         created_by: req.user._id,
     });
 

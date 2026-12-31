@@ -26,3 +26,24 @@ export function submitEsewaForm({ action_url, fields }: EsewaFormPayload) {
 /** "NPR 1,500" */
 export const formatNpr = (amount: number) =>
   `NPR ${amount.toLocaleString("en-IN")}`;
+
+// ---- remember which appointment the citizen was paying for ----
+// eSewa sends a cancelled or failed payment back WITHOUT telling us which appointment it was,
+// so we remember it in this browser tab (sessionStorage) before leaving for eSewa.
+const PAYING_KEY = "ward-portal-paying-appointment";
+
+export function rememberPayingAppointment(id: string) {
+  try {
+    sessionStorage.setItem(PAYING_KEY, id);
+  } catch {
+    // storage blocked: the failure page just links to "My appointments" instead
+  }
+}
+
+export function readPayingAppointment(): string | null {
+  try {
+    return sessionStorage.getItem(PAYING_KEY);
+  } catch {
+    return null;
+  }
+}

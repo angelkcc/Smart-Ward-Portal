@@ -7,8 +7,10 @@ import { Icon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/ui/Layout";
 import { useToast } from "@/components/ui/Toast";
 import { PaymentBadge } from "@/components/payment/PaymentSection";
+import { paymentSummary } from "@/lib/appointment";
 import { formatNpr } from "@/lib/esewa";
 import {
+  confirmCashPayment,
   listAppointments,
   updateAppointment,
 } from "@/services/appointment.service";
@@ -85,6 +87,22 @@ export default function AdminAppointmentsPage() {
     setPreferredDate("");
     setPreferredTime("");
     setAdminNote("");
+  }
+
+  // The admin confirms that the cash fee was received at the ward office.
+  async function handleConfirmCash(appointment: Appointment) {
+    setUpdatingId(appointment._id);
+    try {
+      await confirmCashPayment(appointment._id);
+      toast.success("Cash payment confirmed.");
+      await fetchAppointments();
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not confirm the payment.",
+      );
+    } finally {
+      setUpdatingId(null);
+    }
   }
 
   async function handleUpdate(
@@ -233,6 +251,12 @@ export default function AdminAppointmentsPage() {
               const awaitingPayment =
                 appointment.payment_method === "ESEWA" &&
                 appointment.payment_status !== "PAID";
+
+              // Cash that the citizen still has to pay at the office
+              const awaitingCash =
+                appointment.payment_method !== "ESEWA" &&
+                appointment.payment_status === "PAY_AT_OFFICE" &&
+                (appointment.payment_amount ?? 0) > 0;
 
               const applicant =
                 typeof appointment.created_by === "object"
@@ -399,6 +423,7 @@ export default function AdminAppointmentsPage() {
                             {appointment.payment_method === "ESEWA"
                               ? "Online via eSewa"
                               : "Cash at office"}
+                            {` · ${paymentSummary(appointment).label}`}
                             {(appointment.payment_amount ?? 0) > 0 &&
                               ` · ${formatNpr(appointment.payment_amount ?? 0)}`}
                             {appointment.esewa_transaction_code &&
@@ -409,6 +434,25 @@ export default function AdminAppointmentsPage() {
                               Waiting for the eSewa payment. This request cannot
                               be approved until it is paid.
                             </p>
+                          )}
+                          {awaitingCash && (
+                            <div className="mt-3">
+                              <p className="mb-2 text-amber-800">
+                                The citizen will pay{" "}
+                                {formatNpr(appointment.payment_amount ?? 0)} in
+                                cash at the office. It stays pending until you
+                                confirm it.
+                              </p>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                loading={isUpdating}
+                                disabled={isUpdating}
+                                onClick={() => handleConfirmCash(appointment)}
+                              >
+                                Confirm cash received
+                              </Button>
+                            </div>
                           )}
                         </div>
                         <div className="mt-6 flex flex-wrap gap-3">

@@ -1,10 +1,15 @@
 import crypto from "crypto";
 import mongoose from "mongoose";
 import ENV_CONFIG from "../config/env.config";
-import { getAllServiceFees } from "../config/serviceFees.config";
+import {
+    esewaUnavailableMessage,
+    getAllServiceConfigs,
+    getServiceConfig,
+} from "../config/serviceFees.config";
 import Appointment from "../models/appointment.model";
 import { PaymentMethod, PaymentStatus } from "../types/payment.types";
 import AppError from "../utils/appError.utlis";
+import { isStaff } from "../utils/role.utlis";
 import { catchAsync } from "../utils/catchAsync.utlis";
 import {
     buildPaymentForm,
@@ -53,11 +58,16 @@ const markPaid = async (appointmentId: mongoose.Types.ObjectId, transactionCode?
 };
 
 //* GET /appointments/payment-options
-// Tells the form which fee applies to each service and whether eSewa is switched on.
+// Kept for compatibility. `fees` holds, for each service, the amount a citizen would pay now
+// (online fee when eSewa is available, otherwise the cash fee). `services` has the full details.
 export const getPaymentOptions = catchAsync(async (_req, res) => {
+    const services = await getAllServiceConfigs();
+    const fees = Object.fromEntries(
+        services.map((item) => [item.service, item.esewa_available ? item.online_fee : item.cash_fee]),
+    );
     sendResponse(res, {
         message: "Payment options fetched successfully",
-        data: { esewa_enabled: isEsewaConfigured(), fees: getAllServiceFees() },
+        data: { esewa_enabled: isEsewaConfigured(), fees, services },
         statusCode: 200,
     });
 });
@@ -73,6 +83,11 @@ export const initiateEsewaPayment = catchAsync(async (req, res) => {
     }
     if (!(appointment.payment_amount > 0)) {
         throw new AppError("There is no fee to pay for this appointment", 400);
+    }
+    // The admin may have switched eSewa off for this service after the request was made.
+    const config = await getServiceConfig(appointment.service);
+    if (!config.esewa_available) {
+        throw new AppError(esewaUnavailableMessage(config.esewa_unavailable_reason), 400);
     }
 
     // A new id for every attempt (eSewa wants each attempt to be unique).
@@ -161,6 +176,106 @@ export const checkEsewaPayment = catchAsync(async (req, res) => {
     sendResponse(res, {
         message: updated?.payment_status === PaymentStatus.PAID ? "Payment confirmed" : "Payment not completed yet",
         data: updated,
+        statusCode: 200,
+    });
+});
+
+//* PATCH /appointments/:id/payment-method   body: { payment_method: "CASH" | "ESEWA" }
+// The citizen may change how they pay, as long as the appointment is not paid yet.
+export const changePaymentMethod = catchAsync(async (req, res) => {
+    const id = String(req.params.id);
+    const { payment_method } = req.body as { payment_method?: unknown };
+    if (payment_method !== PaymentMethod.CASH && payment_method !== PaymentMethod.ESEWA) {
+        throw new AppError("Invalid payment method", 400);
+    }
+    if (!mongoose.isValidObjectId(id)) {
+        throw new AppError("Invalid appointment ID", 400);
+    }
+    const appointment = await Appointment.findById(id);
+    if (!appointment) {
+        throw new AppError("Appointment not found", 404);
+    }
+    if (appointment.created_by.toString() !== req.user._id.toString()) {
+        throw new AppError("You are not allowed to change this appointment", 403);
+    }
+    if (appointment.payment_status === PaymentStatus.PAID) {
+        throw new AppError("This appointment is already paid", 400);
+    }
+    if (appointment.payment_status === PaymentStatus.NOT_REQUIRED) {
+        throw new AppError("This service is free, so there is nothing to pay", 400);
+    }
+
+    const config = await getServiceConfig(appointment.service);
+
+    if (appointment.payment_method !== payment_method) {
+        if (payment_method === PaymentMethod.ESEWA) {
+            if (!config.esewa_available) {
+                throw new AppError(esewaUnavailableMessage(config.esewa_unavailable_reason), 400);
+            }
+            appointment.payment_method = PaymentMethod.ESEWA;
+            appointment.payment_amount = config.online_fee;
+            appointment.payment_status = PaymentStatus.PENDING;
+        } else {
+            // Going back to cash. If an eSewa payment was started, make sure it was not completed.
+            if (appointment.esewa_transaction_uuid && isEsewaConfigured()) {
+                const remote = await fetchTransactionStatus(
+                    appointment.esewa_transaction_uuid,
+                    appointment.payment_amount,
+                );
+                if (remote.status === "COMPLETE" && Number(remote.total_amount) === appointment.payment_amount) {
+                    await markPaid(appointment._id, remote.ref_id ?? undefined);
+                    throw new AppError("This appointment was already paid through eSewa", 409);
+                }
+            }
+            appointment.payment_method = PaymentMethod.CASH;
+            appointment.payment_amount = config.is_free ? 0 : config.cash_fee;
+            appointment.payment_status = config.is_free
+                ? PaymentStatus.NOT_REQUIRED
+                : PaymentStatus.PAY_AT_OFFICE;
+            appointment.esewa_transaction_uuid = undefined;
+        }
+        await appointment.save();
+    }
+
+    sendResponse(res, {
+        message: "Payment method updated",
+        data: await Appointment.findById(appointment._id).populate("created_by", "full_name email"),
+        statusCode: 200,
+    });
+});
+
+//* POST /appointments/:id/cash/confirm   (admin or super admin)
+// An admin confirms that the cash fee was received at the ward office.
+export const confirmCashPayment = catchAsync(async (req, res) => {
+    const id = String(req.params.id);
+    if (!mongoose.isValidObjectId(id)) {
+        throw new AppError("Invalid appointment ID", 400);
+    }
+    if (!isStaff(req.user.role)) {
+        throw new AppError("You are not authorized to confirm payments", 403);
+    }
+    const appointment = await Appointment.findById(id);
+    if (!appointment) {
+        throw new AppError("Appointment not found", 404);
+    }
+    if (appointment.payment_method !== PaymentMethod.CASH) {
+        throw new AppError("Only cash payments are confirmed by an admin. eSewa payments are verified automatically.", 400);
+    }
+    if (appointment.payment_status === PaymentStatus.PAID) {
+        throw new AppError("This payment is already confirmed", 400);
+    }
+    if (appointment.payment_status !== PaymentStatus.PAY_AT_OFFICE || !(appointment.payment_amount > 0)) {
+        throw new AppError("There is no cash payment to confirm for this appointment", 400);
+    }
+
+    appointment.payment_status = PaymentStatus.PAID;
+    appointment.paid_at = new Date();
+    appointment.payment_confirmed_by = req.user._id;
+    await appointment.save();
+
+    sendResponse(res, {
+        message: "Cash payment confirmed",
+        data: await Appointment.findById(appointment._id).populate("created_by", "full_name email"),
         statusCode: 200,
     });
 });

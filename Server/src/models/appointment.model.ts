@@ -21,6 +21,7 @@ interface IAppointment extends Document {
     esewa_transaction_uuid?: string;
     esewa_transaction_code?: string;
     paid_at?: Date;
+    payment_confirmed_by?: mongoose.Types.ObjectId;
     created_by: mongoose.Types.ObjectId;
 }
 
@@ -94,6 +95,11 @@ const appointmentSchema = new mongoose.Schema<IAppointment>(
         },
         paid_at: {
             type: Date,
+        },
+        // The admin who confirmed a CASH payment at the office (empty for eSewa payments)
+        payment_confirmed_by: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
         },
         created_by: {
             type: mongoose.Schema.Types.ObjectId,

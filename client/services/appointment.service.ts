@@ -5,6 +5,7 @@ import type {
   AppointmentInput,
   AppointmentStatus,
   EsewaFormPayload,
+  PaymentMethod,
   PaymentOptions,
 } from "@/types";
 
@@ -54,5 +55,18 @@ export const verifyEsewaPayment = (data: string) =>
 /** POST /api/v1/appointments/:id/esewa/check - "I already paid": ask the server to check with eSewa */
 export const checkEsewaPayment = (id: string) =>
   apiFetch<Appointment>(`/appointments/${id}/esewa/check`, {
+    method: "POST",
+  });
+
+/** PATCH /api/v1/appointments/:id/payment-method - the citizen switches between cash and eSewa (before paying) */
+export const changePaymentMethod = (id: string, payment_method: PaymentMethod) =>
+  apiFetch<Appointment>(`/appointments/${id}/payment-method`, {
+    method: "PATCH",
+    body: { payment_method },
+  });
+
+/** POST /api/v1/appointments/:id/cash/confirm - an admin confirms the cash fee was received */
+export const confirmCashPayment = (id: string) =>
+  apiFetch<Appointment>(`/appointments/${id}/cash/confirm`, {
     method: "POST",
   });

@@ -1,27 +1,27 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { RequireAuth } from "@/components/layout/RequireAuth";
+import { PaymentOptionCard } from "@/components/payment/PaymentOptionCard";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Alert } from "@/components/ui/Feedback";
 import { SelectField, TextArea, TextField } from "@/components/ui/Field";
-import { Icon, type IconName } from "@/components/ui/Icon";
+import { Icon } from "@/components/ui/Icon";
 import { Card } from "@/components/ui/Layout";
 import { useToast } from "@/components/ui/Toast";
+import { SERVICE_GUIDES } from "@/content/serviceGuides";
 import { toApiError } from "@/lib/api";
-import { formatNpr, submitEsewaForm } from "@/lib/esewa";
+import { formatNpr } from "@/lib/esewa";
 import { cn } from "@/lib/format";
-import {
-  createAppointment,
-  getPaymentOptions,
-  initiateEsewaPayment,
-} from "@/services/appointment.service";
+import { createAppointment } from "@/services/appointment.service";
+import { listServices } from "@/services/service.service";
 import type {
   AppointmentInput,
   AppointmentService,
   PaymentMethod,
-  PaymentOptions,
+  ServicesResponse,
 } from "@/types";
 
 const SERVICES: { value: AppointmentService; label: string }[] = [
@@ -34,13 +34,12 @@ const SERVICES: { value: AppointmentService; label: string }[] = [
 ];
 
 /**
- * Where the payment options stand. The form used to hide a failed request, which made
- * "the server could not be reached" look exactly like "no fee has been set".
- * Now each situation has its own state and its own message.
+ * Where the fee settings stand. Each situation has its own state and its own message, so
+ * "the server could not be reached" never looks like "no fee has been set".
  */
 type OptionsState =
   | { status: "loading" }
-  | { status: "ready"; options: PaymentOptions }
+  | { status: "ready"; data: ServicesResponse }
   | { status: "error" };
 
 /** A titled block of the form. */
@@ -68,89 +67,6 @@ function Section({
   );
 }
 
-/** One selectable payment card (selected, unselected and disabled looks). */
-function PaymentOptionCard({
-  value,
-  checked,
-  disabled,
-  icon,
-  title,
-  description,
-  onSelect,
-}: {
-  value: PaymentMethod;
-  checked: boolean;
-  disabled?: boolean;
-  icon: IconName;
-  title: string;
-  description: string;
-  onSelect: () => void;
-}) {
-  const selected = checked && !disabled;
-  return (
-    <label
-      className={cn(
-        "flex gap-4 rounded-xl border p-4 transition-colors",
-        "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-teal-600",
-        disabled
-          ? "cursor-not-allowed border-slate-200 bg-slate-50"
-          : selected
-            ? "cursor-pointer border-blue-800 bg-blue-50 ring-1 ring-blue-800"
-            : "cursor-pointer border-slate-300 bg-white hover:border-blue-300 hover:bg-blue-50/50",
-      )}
-    >
-      <input
-        type="radio"
-        name="payment_method"
-        value={value}
-        checked={checked}
-        disabled={disabled}
-        onChange={onSelect}
-        className="sr-only"
-      />
-      <span
-        className={cn(
-          "flex h-11 w-11 shrink-0 items-center justify-center rounded-lg",
-          disabled
-            ? "bg-slate-200 text-slate-500"
-            : selected
-              ? "bg-blue-900 text-white"
-              : "bg-blue-50 text-blue-900",
-        )}
-      >
-        <Icon name={icon} className="h-5 w-5" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span
-          className={cn(
-            "block text-base font-semibold",
-            disabled ? "text-slate-500" : "text-slate-900",
-          )}
-        >
-          {title}
-        </span>
-        <span
-          className={cn(
-            "mt-0.5 block text-sm leading-6",
-            disabled ? "text-slate-500" : "text-slate-600",
-          )}
-        >
-          {description}
-        </span>
-      </span>
-      <span
-        aria-hidden="true"
-        className={cn(
-          "mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2",
-          selected ? "border-blue-800 bg-blue-800" : "border-slate-300 bg-white",
-        )}
-      >
-        {selected && <span className="h-2 w-2 rounded-full bg-white" />}
-      </span>
-    </label>
-  );
-}
-
 function Form() {
   const router = useRouter();
   const toast = useToast();
@@ -169,12 +85,12 @@ function Form() {
   });
   const [optionsAttempt, setOptionsAttempt] = useState(0);
 
-  // Fees and eSewa availability come from the server (the browser never decides the amount).
+  // Fees and payment settings come from the server (the browser never decides the amount).
   useEffect(() => {
     let cancelled = false;
-    getPaymentOptions()
-      .then((options) => {
-        if (!cancelled) setOptionsState({ status: "ready", options });
+    listServices()
+      .then((data) => {
+        if (!cancelled) setOptionsState({ status: "ready", data });
       })
       .catch(() => {
         if (!cancelled) setOptionsState({ status: "error" });
@@ -189,20 +105,39 @@ function Form() {
     setOptionsAttempt((n) => n + 1);
   }
 
-  const options = optionsState.status === "ready" ? optionsState.options : null;
-  const fee = service && options ? (options.fees[service] ?? 0) : 0;
-  const esewaConfigured = Boolean(options?.esewa_enabled);
-  const esewaAvailable = esewaConfigured && fee > 0;
+  const config =
+    service && optionsState.status === "ready"
+      ? optionsState.data.services.find((item) => item.service === service)
+      : undefined;
+  const guide = SERVICE_GUIDES.find((item) => item.appointmentService === service);
+
+  const isFree = config?.is_free ?? false;
+  const cashFee = config?.cash_fee ?? 0;
+  const onlineFee = config?.online_fee ?? 0;
+  const esewaAvailable = Boolean(config?.esewa_available);
   // If the chosen service cannot be paid online, fall back to cash automatically.
   const effectiveMethod: PaymentMethod =
     paymentMethod === "ESEWA" && esewaAvailable ? "ESEWA" : "CASH";
+  const noFeeSet = Boolean(config) && !isFree && cashFee <= 0 && onlineFee <= 0;
+  const shownFee = effectiveMethod === "ESEWA" ? onlineFee : cashFee;
 
-  // Short text for the disabled eSewa card. The full explanation of WHY it is off is
-  // shown once, in the notice below the cards (loading / failed to load / not set up / no fee).
-  const esewaOffReason =
-    optionsState.status === "loading"
-      ? "Checking availability…"
-      : "Currently unavailable for this service.";
+  // One sentence that explains why eSewa cannot be chosen (shown below the cards).
+  let esewaNotice = "";
+  if (config && !esewaAvailable && !isFree) {
+    if (noFeeSet) {
+      esewaNotice =
+        "No fee has been set for this service yet. Any fee will be confirmed at the ward office.";
+    } else if (config.esewa_unavailable_reason === "DISABLED") {
+      esewaNotice =
+        "Online payment is turned off for this service. You can pay in cash at the ward office.";
+    } else if (config.esewa_unavailable_reason === "NO_ONLINE_FEE") {
+      esewaNotice =
+        "No online fee is set for this service. You can pay in cash at the ward office.";
+    } else {
+      esewaNotice =
+        "Online payment is not available right now. You can pay in cash at the ward office.";
+    }
+  }
 
   const today = new Date();
   const minimumDate = [
@@ -241,24 +176,9 @@ function Form() {
 
     try {
       const created = await createAppointment(input);
-
-      if (effectiveMethod === "ESEWA") {
-        try {
-          const payload = await initiateEsewaPayment(created._id);
-          toast.success("Request saved. Redirecting to eSewa…");
-          submitEsewaForm(payload); // the browser now leaves for eSewa
-          return;
-        } catch (payError) {
-          toast.error(
-            `Your request was saved, but the payment could not start: ${toApiError(payError).message} You can pay later from My appointments.`,
-          );
-          router.push("/appointments");
-          return;
-        }
-      }
-
       toast.success("Your appointment request has been submitted.");
-      router.push("/appointments");
+      // The confirmation page shows the reference number and, for eSewa, the Pay button.
+      router.push(`/appointments/${created._id}?submitted=1`);
     } catch (err) {
       setError(toApiError(err).message);
       setSubmitting(false);
@@ -322,6 +242,51 @@ function Form() {
             ))}
           </SelectField>
 
+          {service && (
+            <details
+              open
+              className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+            >
+              <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-800">
+                <Icon name="document" className="h-4 w-4 text-blue-900" />
+                Documents to bring
+              </summary>
+              {guide ? (
+                <ul className="mt-3 space-y-2.5 text-sm">
+                  {guide.documents.map((document) => (
+                    <li key={document.name} className="flex gap-2">
+                      <Icon
+                        name="checkCircle"
+                        className="mt-0.5 h-4 w-4 shrink-0 text-teal-700"
+                      />
+                      <span>
+                        <span className="font-medium text-slate-900">
+                          {document.name}
+                        </span>
+                        {document.note && (
+                          <span className="block text-slate-600">
+                            {document.note}
+                          </span>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-3 text-sm text-slate-600">
+                  Please ask the ward office which documents you need for this
+                  service.
+                </p>
+              )}
+              <Link
+                href="/services"
+                className="mt-3 inline-flex text-sm font-semibold text-blue-900 underline-offset-4 hover:underline"
+              >
+                Open the full checklist →
+              </Link>
+            </details>
+          )}
+
           <div className="grid gap-5 sm:grid-cols-2">
             <TextField
               label="Preferred date"
@@ -361,6 +326,26 @@ function Form() {
             <Alert tone="info">
               Select a service above to see its fee and the payment options.
             </Alert>
+          ) : optionsState.status === "loading" ? (
+            <Alert tone="info">Loading the fee for this service…</Alert>
+          ) : optionsState.status === "error" ? (
+            <Alert tone="warning" title="Fees could not be loaded">
+              <p>
+                You can still book now. The fee will be confirmed at the ward
+                office, or try again to see the online payment options.
+              </p>
+              <button
+                type="button"
+                onClick={retryOptions}
+                className="mt-2 text-sm font-semibold text-blue-900 underline underline-offset-4 hover:text-blue-800"
+              >
+                Try again
+              </button>
+            </Alert>
+          ) : isFree ? (
+            <Alert tone="success" title="This service is free">
+              No fee is charged and no payment is needed for this service.
+            </Alert>
           ) : (
             <>
               <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
@@ -369,18 +354,20 @@ function Form() {
                     Service fee
                   </p>
                   <p className="text-sm text-slate-600">
-                    {fee > 0
-                      ? "Amount set by the ward office"
-                      : "No online fee is set for this service"}
+                    {noFeeSet
+                      ? "No fee has been set yet"
+                      : esewaAvailable && onlineFee !== cashFee
+                        ? `${formatNpr(cashFee)} cash · ${formatNpr(onlineFee)} online`
+                        : "Amount set by the ward office"}
                   </p>
                 </div>
                 <p
                   className={cn(
                     "shrink-0 whitespace-nowrap text-2xl font-bold",
-                    fee > 0 ? "text-blue-900" : "text-slate-400",
+                    shownFee > 0 ? "text-blue-900" : "text-slate-400",
                   )}
                 >
-                  {fee > 0 ? formatNpr(fee) : "—"}
+                  {shownFee > 0 ? formatNpr(shownFee) : "—"}
                 </p>
               </div>
 
@@ -392,7 +379,11 @@ function Form() {
                     checked={effectiveMethod === "CASH"}
                     icon="building"
                     title="Cash at office"
-                    description="Pay in cash when you visit the ward office."
+                    description={
+                      cashFee > 0
+                        ? `Pay ${formatNpr(cashFee)} in cash at the ward office. It stays pending until staff confirm it.`
+                        : "Pay when you visit the ward office."
+                    }
                     onSelect={() => setPaymentMethod("CASH")}
                   />
                   <PaymentOptionCard
@@ -403,51 +394,22 @@ function Form() {
                     title="Pay via eSewa"
                     description={
                       esewaAvailable
-                        ? `Pay ${formatNpr(fee)} online now, securely through eSewa.`
-                        : esewaOffReason
+                        ? `Pay ${formatNpr(onlineFee)} online, securely through eSewa.`
+                        : "Currently unavailable for this service."
                     }
                     onSelect={() => setPaymentMethod("ESEWA")}
                   />
                 </div>
               </fieldset>
 
-              {optionsState.status === "error" && (
-                <Alert tone="warning" title="Online payment options not loaded">
-                  <p>
-                    You can still book and pay in cash at the office, or try
-                    again.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={retryOptions}
-                    className="mt-2 text-sm font-semibold text-blue-900 underline underline-offset-4 hover:text-blue-800"
-                  >
-                    Try again
-                  </button>
-                </Alert>
-              )}
-
-              {optionsState.status === "ready" && !esewaConfigured && (
-                <Alert tone="info">
-                  Online payment is not available right now. You can pay in
-                  cash at the ward office.
-                </Alert>
-              )}
-
-              {optionsState.status === "ready" &&
-                esewaConfigured &&
-                fee <= 0 && (
-                  <Alert tone="info">
-                    No online fee is set for this service. Any fee will be
-                    confirmed at the ward office.
-                  </Alert>
-                )}
+              {esewaNotice && <Alert tone="info">{esewaNotice}</Alert>}
 
               {effectiveMethod === "ESEWA" && (
-                <Alert tone="info" title="You will pay on eSewa">
-                  After you submit, you will be taken to eSewa to pay{" "}
-                  {formatNpr(fee)}. Your request is marked as paid only after
-                  eSewa confirms the payment.
+                <Alert tone="info" title="You will pay on the next page">
+                  After you submit, your appointment is saved and you will see
+                  a confirmation page with the button to pay{" "}
+                  {formatNpr(onlineFee)} on eSewa. It is marked as paid only
+                  after eSewa confirms the payment.
                 </Alert>
               )}
             </>
@@ -456,7 +418,7 @@ function Form() {
 
         <Alert tone="info" title="What happens next">
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6">
-            <li>Your request is sent to the ward office for review.</li>
+            <li>Your request is saved and you get a reference number.</li>
             <li>It does not guarantee your preferred date or time.</li>
             <li>
               You can follow its status, and any payment, under My
@@ -473,7 +435,7 @@ function Form() {
             className="sm:flex-1"
           >
             {effectiveMethod === "ESEWA"
-              ? "Submit and pay with eSewa"
+              ? "Submit and continue to payment"
               : "Submit appointment request"}
           </Button>
           <ButtonLink href="/appointments" variant="secondary" size="lg">
