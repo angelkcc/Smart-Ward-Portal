@@ -219,8 +219,8 @@ export interface AppointmentInput {
   full_name: string;
   phone_number: string;
   service: AppointmentService;
-  preferred_date: string;
-  preferred_time: string;
+  /** The chosen time slot; the server takes the date and time from it */
+  slot_id: string;
   reason: string;
   /** CASH (pay at the ward office) or ESEWA (pay online). Defaults to CASH on the server. */
   payment_method?: PaymentMethod;
@@ -293,6 +293,12 @@ export interface Appointment {
   payment_amount?: number;
   esewa_transaction_code?: string;
   paid_at?: string;
+  /** Missing on appointments made before time slots existed */
+  slot?: string;
+  previous_date?: string;
+  previous_time?: string;
+  reschedule_reason?: string;
+  rescheduled_at?: string;
   payment_confirmed_by?: string;
   created_by: string | {
     _id: string;
@@ -304,6 +310,58 @@ export interface Appointment {
 }
 
 
+
+/* ---------- APPOINTMENT SCHEDULE ---------- */
+
+export type SlotStatus = "AVAILABLE" | "FULL" | "UNAVAILABLE";
+
+export interface SlotAvailability {
+  _id: string;
+  time: string;
+  status: SlotStatus;
+  remaining: number;
+}
+
+export interface TimeSlot {
+  _id: string;
+  service: AppointmentService;
+  date: string;
+  time: string;
+  capacity: number;
+  booked_count: number;
+  is_active: boolean;
+  remaining: number;
+  is_blocked: boolean;
+  is_past: boolean;
+}
+
+export interface BlockedTime {
+  _id: string;
+  service: AppointmentService | null;
+  date: string;
+  start_time?: string;
+  end_time?: string;
+  reason?: string;
+}
+
+export interface BlockedTimeInput {
+  service: AppointmentService | null;
+  date: string;
+  start_time?: string;
+  end_time?: string;
+  reason?: string;
+}
+
+export interface GenerateSlotsInput {
+  service: AppointmentService;
+  date_from: string;
+  date_to: string;
+  weekdays: number[];
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+  capacity: number;
+}
 
 /* ---------- USER MANAGEMENT (SUPER ADMIN) ---------- */
 

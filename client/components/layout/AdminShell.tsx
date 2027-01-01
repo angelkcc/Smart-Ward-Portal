@@ -8,12 +8,14 @@ import { Button } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 import { useAuth } from "@/context/AuthContext";
+import { useI18n } from "@/context/I18nContext";
 import { cn } from "@/lib/format";
 
-const ADMIN_NAV: Array<{ href: string; label: string; icon: IconName }> = [
+const ADMIN_NAV: Array<{ href: string; label: string; icon: IconName; labelKey?: "sched.nav" }> = [
   { href: "/admin", label: "Overview", icon: "grid" },
   { href: "/admin/complaints", label: "Complaints", icon: "chat" },
   { href: "/admin/appointments", label: "Appointments", icon: "clock" },
+  { href: "/admin/schedule", label: "Appointment schedule", labelKey: "sched.nav", icon: "book" },
   { href: "/admin/departments", label: "Departments", icon: "building" },
   { href: "/admin/notices", label: "Notices", icon: "bell" },
   { href: "/admin/projects", label: "Projects", icon: "document" },
@@ -21,7 +23,7 @@ const ADMIN_NAV: Array<{ href: string; label: string; icon: IconName }> = [
 ];
 
 // Shown only to the Super Admin.
-const SUPER_ADMIN_NAV: Array<{ href: string; label: string; icon: IconName }> = [
+const SUPER_ADMIN_NAV: typeof ADMIN_NAV = [
   { href: "/admin/users", label: "User management", icon: "users" },
 ];
 
@@ -34,6 +36,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -83,7 +86,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           )}
         >
           <Icon name={item.icon} />
-          {item.label}
+          {item.labelKey ? t(item.labelKey) : item.label}
         </Link>
       ))}
     </nav>

@@ -23,6 +23,11 @@ interface IAppointment extends Document {
     paid_at?: Date;
     payment_confirmed_by?: mongoose.Types.ObjectId;
     created_by: mongoose.Types.ObjectId;
+    slot?: mongoose.Types.ObjectId;
+    previous_date?: string;
+    previous_time?: string;
+    reschedule_reason?: string;
+    rescheduled_at?: Date;
 }
 
 const appointmentSchema = new mongoose.Schema<IAppointment>(
@@ -106,6 +111,18 @@ const appointmentSchema = new mongoose.Schema<IAppointment>(
             ref: "User",
             required: [true, "Appointment creator is required"],
         },
+        // ---- time slot (appointments made before time slots existed have none) ----
+        // preferred_date / preferred_time are a copy of the slot's date and time
+        slot: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "TimeSlot",
+            index: true,
+        },
+        // ---- rescheduling by an admin ----
+        previous_date: { type: String },
+        previous_time: { type: String },
+        reschedule_reason: { type: String, trim: true, maxlength: 500 },
+        rescheduled_at: { type: Date },
     },
     { timestamps: true },
 );

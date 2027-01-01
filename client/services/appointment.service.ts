@@ -26,8 +26,6 @@ export const updateAppointment = (
   input: {
     status: AppointmentStatus;
     admin_note?: string;
-    preferred_date?: string;
-    preferred_time?: string;
   },
 ) =>
   apiFetch<Appointment>(`/appointments/${id}`, {

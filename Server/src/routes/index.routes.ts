@@ -7,6 +7,7 @@ import departmentRoutes from "./department.routes";
 import projectRoutes from "./project.routes";
 import appointmentRoutes from "./appointment.routes";
 import serviceRoutes from "./service.routes";
+import timeSlotRoutes from "./timeSlot.routes";
 
 
 const router= express.Router();
@@ -20,6 +21,7 @@ router.use("/departments",departmentRoutes);
 router.use("/projects",projectRoutes);
 router.use("/appointments",appointmentRoutes);
 router.use("/services",serviceRoutes);
+router.use("/time-slots",timeSlotRoutes);
 
 
 

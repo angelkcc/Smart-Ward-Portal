@@ -11,11 +11,14 @@ export const UNAUTHORIZED_EVENT = "auth:unauthorized";
 
 export class ApiError extends Error {
   status: number;
+  /** Stable identifier sent by the server for some errors, e.g. "SLOT_FULL" */
+  code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -96,7 +99,13 @@ export async function apiFetch<T>(
         ? "The server is not responding right now. Please try again shortly."
         : `Request failed (${response.status}).`;
 
-    throw new ApiError(readMessage(payload) ?? fallback, response.status);
+    const code = (payload as { code?: unknown } | null)?.code;
+
+    throw new ApiError(
+      readMessage(payload) ?? fallback,
+      response.status,
+      typeof code === "string" ? code : undefined,
+    );
   }
 
   return (payload as ApiEnvelope<T>).data;

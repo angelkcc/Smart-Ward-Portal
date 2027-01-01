@@ -1,5 +1,6 @@
 "use client";
 
+import { RescheduleNotice } from "@/components/appointments/RescheduleNotice";
 import { RequireAuth } from "@/components/layout/RequireAuth";
 import { PaymentSection } from "@/components/payment/PaymentSection";
 import { Badge } from "@/components/ui/Badge";
@@ -87,6 +88,8 @@ function List() {
               </dd>
             </div>
           </dl>
+
+          <RescheduleNotice appointment={appointment} />
 
           <PaymentSection appointment={appointment} onChanged={reload} />
 

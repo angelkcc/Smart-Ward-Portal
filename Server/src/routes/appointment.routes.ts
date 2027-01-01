@@ -3,6 +3,7 @@ import {
     createAppointment,
     getAllAppointments,
     getAppointmentById,
+    rescheduleAppointment,
     updateAppointment,
 } from "../controllers/appointment.controller";
 import {
@@ -15,6 +16,8 @@ import {
 } from "../controllers/payment.controller";
 import { authenticate } from "../middlewares/auth.middleware";
 import { rateLimit } from "../middlewares/rateLimit.middleware";
+import { validate } from "../middlewares/validator.middleware";
+import { rescheduleValidator } from "../validators/timeSlot.validator";
 import { Role } from "../types/enum.types";
 
 const router = express.Router();
@@ -42,6 +45,9 @@ router.patch("/:id/payment-method", authenticate(), paymentLimiter, changePaymen
 
 // Admin: confirm that the cash fee was received at the office
 router.post("/:id/cash/confirm", authenticate([Role.ADMIN]), confirmCashPayment);
+
+// Admin: move an appointment to another time slot
+router.post("/:id/reschedule", authenticate([Role.ADMIN]), validate(rescheduleValidator), rescheduleAppointment);
 
 // Admin-only action
 router.patch("/:id", authenticate([Role.ADMIN]), updateAppointment);

@@ -2,6 +2,7 @@
 
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
+import { RescheduleNotice } from "@/components/appointments/RescheduleNotice";
 import { RequireAuth } from "@/components/layout/RequireAuth";
 import { PaymentBadge } from "@/components/payment/PaymentSection";
 import { PaymentOptionCard } from "@/components/payment/PaymentOptionCard";
@@ -197,6 +198,8 @@ function Confirmation({ id, submitted }: { id: string; submitted: boolean }) {
           </div>
         )}
       </Card>
+
+      <RescheduleNotice appointment={appointment} />
 
       {/* Appointment details */}
       <Card>

@@ -7,6 +7,9 @@ import { Icon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/ui/Layout";
 import { useToast } from "@/components/ui/Toast";
 import { PaymentBadge } from "@/components/payment/PaymentSection";
+import { RescheduleDialog } from "@/components/admin/RescheduleDialog";
+import { RescheduleNotice } from "@/components/appointments/RescheduleNotice";
+import { useI18n } from "@/context/I18nContext";
 import { paymentSummary } from "@/lib/appointment";
 import { formatNpr } from "@/lib/esewa";
 import {
@@ -44,14 +47,14 @@ function displayService(service: string) {
 
 export default function AdminAppointmentsPage() {
   const toast = useToast();
+  const { t } = useI18n();
+  const [rescheduling, setRescheduling] = useState<Appointment | null>(null);
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const [preferredDate, setPreferredDate] = useState("");
-  const [preferredTime, setPreferredTime] = useState("");
   const [adminNote, setAdminNote] = useState("");
 
   const fetchAppointments = useCallback(async () => {
@@ -77,15 +80,11 @@ export default function AdminAppointmentsPage() {
 
   function openReview(appointment: Appointment) {
     setSelectedId(appointment._id);
-    setPreferredDate(appointment.preferred_date);
-    setPreferredTime(appointment.preferred_time);
     setAdminNote(appointment.admin_note ?? "");
   }
 
   function closeReview() {
     setSelectedId(null);
-    setPreferredDate("");
-    setPreferredTime("");
     setAdminNote("");
   }
 
@@ -109,26 +108,12 @@ export default function AdminAppointmentsPage() {
     appointment: Appointment,
     status: AppointmentStatus,
   ) {
-    if (
-      (status === "APPROVED" || status === "RESCHEDULED") &&
-      (!preferredDate || !preferredTime)
-    ) {
-      toast.error("Please select an appointment date and time.");
-      return;
-    }
-
     setUpdatingId(appointment._id);
 
     try {
       await updateAppointment(appointment._id, {
         status,
         admin_note: adminNote,
-        ...(status === "APPROVED" || status === "RESCHEDULED"
-          ? {
-              preferred_date: preferredDate,
-              preferred_time: preferredTime,
-            }
-          : {}),
       });
 
       toast.success(
@@ -351,43 +336,8 @@ export default function AdminAppointmentsPage() {
                           </p>
                         </div>
 
-                        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                          <div>
-                            <label
-                              htmlFor={`date-${appointment._id}`}
-                              className="mb-2 block text-sm font-semibold text-slate-700"
-                            >
-                              Appointment date
-                            </label>
-                            <input
-                              id={`date-${appointment._id}`}
-                              type="date"
-                              value={preferredDate}
-                              min={new Date().toLocaleDateString("en-CA")}
-                              onChange={(event) =>
-                                setPreferredDate(event.target.value)
-                              }
-                              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
-                            />
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor={`time-${appointment._id}`}
-                              className="mb-2 block text-sm font-semibold text-slate-700"
-                            >
-                              Appointment time
-                            </label>
-                            <input
-                              id={`time-${appointment._id}`}
-                              type="time"
-                              value={preferredTime}
-                              onChange={(event) =>
-                                setPreferredTime(event.target.value)
-                              }
-                              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100"
-                            />
-                          </div>
+                        <div className="mt-4">
+                          <RescheduleNotice appointment={appointment} />
                         </div>
 
                         <div className="mt-5">
@@ -469,18 +419,17 @@ export default function AdminAppointmentsPage() {
                             Approve
                           </Button>
 
-                          <Button
-                            variant="accent"
-                            size="sm"
-                            loading={isUpdating}
-                            disabled={isUpdating}
-                            onClick={() =>
-                              handleUpdate(appointment, "RESCHEDULED")
-                            }
-                          >
-                            <Icon name="clock" className="mr-2 h-4 w-4" />
-                            Reschedule
-                          </Button>
+                          {appointment.status !== "REJECTED" && (
+                            <Button
+                              variant="accent"
+                              size="sm"
+                              disabled={isUpdating}
+                              onClick={() => setRescheduling(appointment)}
+                            >
+                              <Icon name="clock" className="mr-2 h-4 w-4" />
+                              {t("resched.button")}
+                            </Button>
+                          )}
 
                           <Button
                             variant="danger"
@@ -503,6 +452,16 @@ export default function AdminAppointmentsPage() {
           </div>
         )}
       </div>
+
+      <RescheduleDialog
+        appointment={rescheduling}
+        onClose={() => setRescheduling(null)}
+        onDone={() => {
+          setRescheduling(null);
+          closeReview();
+          void fetchAppointments();
+        }}
+      />
     </>
   );
 }

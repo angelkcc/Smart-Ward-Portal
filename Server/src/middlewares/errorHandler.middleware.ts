@@ -18,6 +18,7 @@ const errorHandler=(
         success,
         status,
         data:null,
+        code:error?.code && typeof error.code==="string" ? error.code : undefined,
         stack: ENV_CONFIG.NODE_ENV==="development"?error.stack:null,
 
     });
